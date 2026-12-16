@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { TargetChangeForm } from '../components/ActionForms';
 import { PriorityBadge } from '../components/StateBadge';
 import { ApiError } from '../lib/api';
@@ -188,6 +188,8 @@ const HEAD = ['Rank', 'ID · Title', 'Owner · Department', 'Category · Priorit
 export function ReviewMeeting() {
   const { user } = useAuth();
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const startDepartments = (params.get('departments') ?? '').split(',').filter(Boolean); // from the dashboard's Start review
   const today = todayNow();
   const [filters, setFilters] = useState<ReviewFilters>(EMPTY_FILTERS);
   const [review, setReview] = useState<Review | null>(null);
@@ -215,6 +217,7 @@ export function ReviewMeeting() {
       setReview(base.data.open);
       setFilters(base.data.open.filters);
     } else if (isHod) setFilters((f) => ({ ...f, departments: [user!.department] }));
+    else if (startDepartments.length) setFilters((f) => ({ ...f, departments: startDepartments }));
     setReady(true);
   }, [base.data, ready, isHod, user]);
 

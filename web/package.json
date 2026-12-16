@@ -17,6 +17,7 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "dependencies": {
+    "chart.js": "^4.6.3",
     "pocketbase": "^0.29.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

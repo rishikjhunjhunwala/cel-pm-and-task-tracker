@@ -9,12 +9,13 @@ cronAdd('tt_escalations', '5 * * * *', () => {
   require(__hooks + '/lib/notifyRun.js').runImmediate($app, dates.todayIST(Date.now()));
 });
 
-// Monday 06:30 IST. Rank refresh only; the weekly snapshot is added with the snapshot task.
+// Monday 06:30 IST: rank refresh, then the snapshot of the week that just ended.
 cronAdd('tt_weekly', '0 1 * * 1', () => {
   const dates = require(__hooks + '/lib/dates.js');
   const S = require(__hooks + '/lib/taskStore.js');
   const today = dates.todayIST(Date.now());
   require(__hooks + '/lib/notifyRun.js').refreshAllRanks($app, today, S.loadSettings($app));
+  require(__hooks + '/lib/dashboardStore.js').writeSnapshot($app, today);
 });
 
 // Superuser only: run the digest (default) or the hourly job for a given IST date.

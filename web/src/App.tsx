@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 import { AppShell } from './components/AppShell';
 import { Placeholder } from './components/Placeholder';
 import { useAuth, welcomeStep } from './lib/auth';
+import { Dashboard } from './screens/Dashboard';
 import { FirstSignIn } from './screens/FirstSignIn';
 import { Login } from './screens/Login';
 import { AssignedByMe } from './screens/AssignedByMe';
@@ -53,7 +54,7 @@ export function App() {
       </Route>
       <Route element={<Guard manage />}>
         <Route path="/review" element={<ReviewMeeting />} />
-        <Route path="/dashboard" element={<Placeholder title="Team dashboard" />} />
+        <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/minutes" element={<MinutesList />} />
         <Route path="/minutes/:id" element={<MinutesDetail />} />
         <Route path="/settings" element={<Placeholder title="Settings" />} />

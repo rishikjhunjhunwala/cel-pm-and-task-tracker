@@ -69,7 +69,23 @@ function isMonday(d) {
   return new Date(parse(d)).getUTCDay() === 1;
 }
 
+// Monday (YYYY-MM-DD) of the Mon-Sun week containing d.
+function weekStart(d) {
+  var dow = new Date(parse(d)).getUTCDay(); // 0 = Sunday
+  return addDays(d, -((dow + 6) % 7));
+}
+
+// ISO 8601 week label 'YYYY-Www' (week 1 holds the year's first Thursday).
+function isoWeek(d) {
+  var thursday = addDays(weekStart(d), 3);
+  var year = Number(thursday.slice(0, 4));
+  var week = Math.floor(diffDays(thursday, year + '-01-01') / 7) + 1;
+  return year + '-W' + pad(week, 2);
+}
+
 module.exports = {
+  weekStart: weekStart,
+  isoWeek: isoWeek,
   todayIST: todayIST,
   addDays: addDays,
   diffDays: diffDays,

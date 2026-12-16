@@ -67,6 +67,7 @@ function loadSettings(app) {
     max_days: rec.getInt('max_days'),
     active_count: rec.getInt('active_count'),
     load_warning: rec.getInt('load_warning'),
+    commitment_target: rec.getInt('commitment_target'),
     escalate_multiplier: rec.getInt('escalate_multiplier'),
     e1_days: json(rec, 'e1_days'),
     e4_days: rec.getInt('e4_days'),

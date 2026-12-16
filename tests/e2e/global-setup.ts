@@ -30,6 +30,7 @@ export default async function globalSetup() {
         password: ADMIN_PW, passwordConfirm: ADMIN_PW, department: dept.id, role: 'user', active: true, ...extra,
       });
     await mk('admin', { role: 'admin', details_confirmed: true, welcome_seen: true });
+    await mk('hodmaint', { name: 'E2E HOD', role: 'hod', details_confirmed: true, welcome_seen: true });
     await mk('lockeduser', { locked: true });
     await mk('inactiveuser', { active: false });
     await mk('expireduser', { must_change_password: true, temp_password_expires: '2020-01-01 00:00:00.000Z' });
