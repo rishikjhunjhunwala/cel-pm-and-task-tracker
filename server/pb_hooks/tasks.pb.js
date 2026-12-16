@@ -193,6 +193,7 @@ routerAdd('POST', '/api/tt/tasks/{id}/target', (e) => {
       try { rv = c.app.findRecordById('reviews', b.reviewId); } catch (err) {
         return S.fail(400, 'reviewId', 'Unknown review');
       }
+      if (rv.getString('chair') !== c.user.id) return S.fail(403, 'reviewId', 'Not your review');
       if (rv.getString('closed')) return S.fail(400, 'reviewId', 'This review is closed');
       reviewId = rv.id;
     }

@@ -73,6 +73,8 @@ beforeAll(async () => {
   areaId = (await pb.admin.collection('areas').getFirstListItem('name="General"')).id;
   await mkUser('HOD', 'Maintenance', 'hod'); // chair
   await mkUser('HOD2', 'Stores', 'hod');
+  await mkUser('HOD3', 'Stores', 'hod');
+  await mkUser('ADM', 'Maintenance', 'admin');
   await mkUser('AS', 'Maintenance', 'user'); // assigner, not the chair
   await mkUser('OW', 'Maintenance', 'user'); // present owner
   await mkUser('OW2', 'Maintenance', 'user'); // absent owner
@@ -184,6 +186,19 @@ describe('review lifecycle', () => {
     expect(t.status).toBe(400);
     expect((await post('HOD', `/api/tt/reviews/${review}/close`, {})).status).toBe(400);
     await startReview('HOD');
+  });
+});
+
+describe('review visibility', () => {
+  test('HOD sees reviews they chaired or attended; other HODs see none', async () => {
+    const r = await startReview('ADM', {}, ['HOD2']);
+    const ids_ = async (u: string) => (await clients[u].collection('reviews').getFullList()).map((x) => x.id);
+    expect(await ids_('ADM')).toContain(r);
+    expect(await ids_('HOD2')).toEqual([r]); // present
+    expect(await ids_('HOD3')).toEqual([]); // neither chair nor present
+    expect(await ids_('HOD')).not.toContain(r);
+    const own = await pb.admin.collection('reviews').getFullList({ filter: `chair="${ids.HOD}"` });
+    expect((await ids_('HOD'))).toEqual(expect.arrayContaining(own.map((x) => x.id)));
   });
 });
 

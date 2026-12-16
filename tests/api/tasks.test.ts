@@ -284,7 +284,9 @@ describe('target', () => {
     const far = await post('AS', `/api/tt/tasks/${t.id}/target`, { newTarget: '2027-01-07', remark: 'x' });
     expect(far.status).toBe(400);
     expect(far.body.errors.map((e: any) => e.field)).toContain('newTarget');
-    const review = await pb.admin.collection('reviews').create({ chair: ids.admin1, started: '2026-12-16 10:00:00.000Z' });
+    const review = await pb.admin.collection('reviews').create({ chair: ids.AS, started: '2026-12-16 10:00:00.000Z' });
+    const stranger = await post('OW', `/api/tt/tasks/${t.id}/target`, { newTarget: '2027-01-06', remark: 'x', reviewId: review.id });
+    expect(stranger.status).toBe(403);
     const r = await post('AS', `/api/tt/tasks/${t.id}/target`, { newTarget: '2027-01-06', remark: 'Agreed in review', reviewId: review.id });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const ev = await events(t.id, 'target_change');
