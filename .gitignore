@@ -1,0 +1,12 @@
+server/pb_data/
+server/pocketbase
+server/pocketbase.exe
+node_modules/
+.superpowers/
+.DS_Store
+~$*
+release/
+web/dist/
+server/pb_public/
+test-results/
+playwright-report/
