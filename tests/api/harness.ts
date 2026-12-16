@@ -29,7 +29,7 @@ function freePort(): Promise<number> {
 }
 
 async function waitHealthy(url: string, proc: ChildProcess, log: () => string) {
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) throw new Error(`pocketbase exited early:\n${log()}`);
     try {
@@ -42,8 +42,26 @@ async function waitHealthy(url: string, proc: ChildProcess, log: () => string) {
   throw new Error(`pocketbase did not become healthy:\n${log()}`);
 }
 
-/** Starts a fresh PocketBase (own temp data dir, free port) with a superuser. */
-export async function startPb(): Promise<PbInstance> {
+/**
+ * Starts a fresh PocketBase (own temp data dir, free port) with a superuser.
+ * Retries with a new port and data dir if the process exits early, never becomes healthy
+ * or the superuser cannot sign in (e.g. another process grabbed the port between
+ * freePort() and bind). Each failed attempt's log is kept for the final error.
+ */
+export async function startPb(attempts = 3): Promise<PbInstance> {
+  const failures: string[] = [];
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await startOnce();
+    } catch (err) {
+      failures.push(`attempt ${i}: ${(err as Error).message}`);
+      console.warn(`[harness] startPb ${failures[failures.length - 1]}`);
+    }
+  }
+  throw new Error(`pocketbase failed to start after ${attempts} attempts:\n${failures.join('\n---\n')}`);
+}
+
+async function startOnce(): Promise<PbInstance> {
   if (!existsSync(binary)) throw new Error(`${binary} missing; run "npm run pb:get"`);
   const dataDir = mkdtempSync(join(tmpdir(), 'cel-pb-'));
   const dirs = [
@@ -61,6 +79,8 @@ export async function startPb(): Promise<PbInstance> {
     let output = '';
     proc = spawn(binary, ['serve', '--http', `127.0.0.1:${port}`, ...dirs], {
       stdio: ['ignore', 'pipe', 'pipe'],
+      // TT_TEST_CLOCK lets tests pin "today" with the X-TT-Today header; never set in production.
+      env: { ...process.env, TT_TEST_CLOCK: '1' },
     });
     proc.stdout!.on('data', (d) => (output += d));
     proc.stderr!.on('data', (d) => (output += d));
@@ -68,7 +88,11 @@ export async function startPb(): Promise<PbInstance> {
 
     const admin = new PocketBase(url);
     admin.autoCancellation(false);
-    await admin.collection('_superusers').authWithPassword(email, password);
+    try {
+      await admin.collection('_superusers').authWithPassword(email, password);
+    } catch (err) {
+      throw new Error(`superuser sign-in failed (${(err as Error).message}):\n${output}`);
+    }
 
     const started = proc;
     return {
