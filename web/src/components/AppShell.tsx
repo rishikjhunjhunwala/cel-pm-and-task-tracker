@@ -20,6 +20,7 @@ export function AppShell() {
   const nav = useNavigate();
   const [more, setMore] = useState(false);
   const manage = user?.role === 'hod' || user?.role === 'admin';
+  const manageLinks = MANAGE.filter(([to]) => to !== '/settings' || user?.role === 'admin');
   const out = () => {
     signOut();
     nav('/login');
@@ -41,7 +42,7 @@ export function AppShell() {
         {manage && (
           <>
             <div className="group">Manage</div>
-            {MANAGE.map(link)}
+            {manageLinks.map(link)}
           </>
         )}
         <div className="who">
@@ -66,7 +67,7 @@ export function AppShell() {
         </button>
         {more && (
           <div className="more-sheet" role="menu">
-            {manage && MANAGE.map(link)}
+            {manage && manageLinks.map(link)}
             <button role="menuitem" onClick={out}>
               Sign out
             </button>

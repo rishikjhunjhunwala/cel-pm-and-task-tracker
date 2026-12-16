@@ -117,3 +117,13 @@ select { display: block; width: 100%; margin-top: .3rem; padding: .65rem .7rem; 
 .panel.wide { margin: .9rem 0; }
 .panel h2 { margin-top: .2rem; }
 .chart-box { position: relative; width: 100%; }
+
+/* Settings */
+.tabs { display: flex; gap: .3rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: .8rem 0; }
+.tabs button[role=tab] { background: none; border: 0; border-bottom: 3px solid transparent; padding: .55rem .8rem; color: var(--muted); font-weight: 600; }
+.tabs button[role=tab][aria-selected=true] { color: var(--green); border-bottom-color: var(--green); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
+.ttable td input[type=text], .ttable td input:not([type]), .ttable td input[type=number] { margin-top: 0; padding: .35rem .5rem; min-width: 10rem; }
+.ttable td input[type=checkbox], .inline-check { width: auto; display: inline-block; margin: 0 .4rem 0 0; }
+.badge.state.grey { white-space: nowrap; }
+.row .search { max-width: 18rem; margin: 0; }

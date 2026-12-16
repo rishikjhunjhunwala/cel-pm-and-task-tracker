@@ -122,6 +122,97 @@ routerAdd('POST', '/api/tt/me/welcome-seen', (e) => {
 
 // Bulk import. rows -> checkImportRows; mode all_or_nothing creates none if any row is an
 // error or duplicate (rows that already exist are skipped either way).
+routerAdd('POST', '/api/tt/users/import/check', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  const U = require(__hooks + '/lib/userStore.js');
+  return U.adminRun(e, (c) => {
+    if (!Array.isArray(c.body.rows)) return S.fail(400, 'rows', 'Rows are required');
+    return { body: { results: U.checkRows(c.app, c.body.rows).results } };
+  });
+});
+
+// Full user list for the Settings screen (email and lock state are not in the public list).
+routerAdd('GET', '/api/tt/admin/users', (e) => {
+  const U = require(__hooks + '/lib/userStore.js');
+  return U.adminRun(e, (c) => ({
+    body: {
+      users: c.app.findAllRecords('users').map((u) => ({
+        id: u.id, emp_code: u.getString('emp_code'), name: u.getString('name'), username: u.getString('username'),
+        email: u.email(), department: u.getString('department'), role: u.getString('role'),
+        manpower_access: u.getBool('manpower_access'), active: u.getBool('active'), locked: u.getBool('locked'),
+        must_change_password: u.getBool('must_change_password'),
+      })),
+    },
+  }));
+});
+
+// Edit an existing user. Employee code and username are fixed after creation.
+routerAdd('POST', '/api/tt/users/{id}/update', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  const U = require(__hooks + '/lib/userStore.js');
+  return U.adminRun(e, (c) => {
+    const u = U.findUser(c.app, e.request.pathValue('id'));
+    if (!u) return S.fail(404, 'id', 'User not found');
+    const b = c.body;
+    const name = S.blank(b.name) ? '' : String(b.name).trim();
+    const email = S.blank(b.email) ? '' : String(b.email).trim().toLowerCase();
+    const errors = [];
+    if (!name) errors.push({ field: 'name', msg: 'Name is required' });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors.push({ field: 'email', msg: 'Enter a valid email address' });
+    else if (c.app.findAllRecords('users').some((o) => o.id !== u.id && o.email().toLowerCase() === email)) {
+      errors.push({ field: 'email', msg: 'Email already used by another user' });
+    }
+    let dept = null;
+    try { dept = S.blank(b.department) ? null : c.app.findRecordById('departments', b.department); } catch (err) { dept = null; }
+    if (!dept) errors.push({ field: 'department', msg: 'Choose a department' });
+    if (['user', 'hod', 'admin'].indexOf(b.role) < 0) errors.push({ field: 'role', msg: 'Choose a role' });
+    if (errors.length) return S.invalid(errors);
+
+    const oldRole = u.getString('role');
+    if (b.role !== oldRole) {
+      if (u.id === c.user.id) return S.fail(400, 'role', 'You cannot change your own role');
+      if (oldRole === 'admin' && u.getBool('active') &&
+        !c.app.findRecordsByFilter('users', 'role = "admin" && active = true && id != {:id}', '', 1, 0, { id: u.id }).length) {
+        return S.fail(400, 'role', 'There must be at least one active admin');
+      }
+    }
+    u.set('name', name);
+    u.set('email', email);
+    u.set('department', dept.id);
+    u.set('role', b.role);
+    u.set('manpower_access', b.manpowerAccess === true);
+    c.app.save(u);
+    return { body: { id: u.id } };
+  });
+});
+
+// SMTP status for the Email settings tab. Credentials stay in the PocketBase superuser panel.
+routerAdd('GET', '/api/tt/admin/mail-status', (e) => {
+  const U = require(__hooks + '/lib/userStore.js');
+  return U.adminRun(e, (c) => {
+    const st = $app.settings();
+    return { body: { enabled: !!st.smtp.enabled, host: String(st.smtp.host || ''), senderAddress: String(st.meta.senderAddress || '') } };
+  });
+});
+
+// Sends a test email to the calling admin.
+routerAdd('POST', '/api/tt/admin/test-mail', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  const M = require(__hooks + '/lib/mailer.js');
+  const auth = S.requireUser(e);
+  if (auth.errors) return e.json(auth.status, { errors: auth.errors });
+  if (auth.user.role !== 'admin') return e.json(403, { errors: [{ field: 'actor', msg: 'Admin only' }] });
+  const to = $app.findRecordById('users', auth.user.id).email();
+  try {
+    const sent = M.sendMail($app, to, 'Task Tracker: test email', 'This is a test email from the CEL Task Tracker. Email is working.\n');
+    if (!sent) return e.json(400, { errors: [{ field: 'smtp', msg: 'Email is not enabled. Ask IT to enable SMTP in the PocketBase admin panel.' }] });
+  } catch (err) {
+    console.log('tt: test mail failed');
+    return e.json(502, { errors: [{ field: 'smtp', msg: 'The test email could not be sent. Check the SMTP settings.' }] });
+  }
+  return e.json(200, { ok: true, to: to });
+});
+
 routerAdd('POST', '/api/tt/users/import', (e) => {
   const S = require(__hooks + '/lib/taskStore.js');
   const U = require(__hooks + '/lib/userStore.js');
@@ -130,15 +221,9 @@ routerAdd('POST', '/api/tt/users/import', (e) => {
     const b = c.body;
     if (!Array.isArray(b.rows)) return S.fail(400, 'rows', 'Rows are required');
     if (b.mode !== 'ready_only' && b.mode !== 'all_or_nothing') return S.fail(400, 'mode', 'Mode must be ready_only or all_or_nothing');
-    const existing = { empCodes: new Set(), usernames: new Set(), emails: new Set() };
-    c.app.findAllRecords('users').forEach((u) => {
-      existing.empCodes.add(u.getString('emp_code'));
-      existing.usernames.add(u.getString('username').toLowerCase());
-      existing.emails.add(u.email().toLowerCase());
-    });
-    const depts = {};
-    c.app.findAllRecords('departments').forEach((d) => { depts[d.getString('name').trim().toLowerCase()] = d.id; });
-    const results = imp.checkImportRows(b.rows, existing, Object.keys(depts));
+    const checked = U.checkRows(c.app, b.rows);
+    const results = checked.results;
+    const depts = checked.depts;
     const skipped = results.filter((r) => r.status !== 'ready');
     const blocked = b.mode === 'all_or_nothing' && results.some((r) => r.status === 'error' || r.status === 'duplicate');
     if (blocked) return { body: { created: [], skipped: skipped, aborted: true } };

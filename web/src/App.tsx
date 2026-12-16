@@ -1,6 +1,6 @@
+import type { ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
-import { Placeholder } from './components/Placeholder';
 import { useAuth, welcomeStep } from './lib/auth';
 import { Dashboard } from './screens/Dashboard';
 import { FirstSignIn } from './screens/FirstSignIn';
@@ -9,7 +9,9 @@ import { AssignedByMe } from './screens/AssignedByMe';
 import { MinutesDetail, MinutesList } from './screens/Minutes';
 import { MyTasks } from './screens/MyTasks';
 import { NewTask } from './screens/NewTask';
+import { ImportUsers } from './screens/ImportUsers';
 import { ReviewMeeting } from './screens/ReviewMeeting';
+import { Settings } from './screens/Settings';
 import { TaskDetail } from './screens/TaskDetail';
 import { UpdateTask } from './screens/UpdateTask';
 
@@ -23,6 +25,11 @@ function Guard({ manage }: { manage?: boolean }) {
   if (step) return <Navigate to={`/welcome/${step}`} replace />;
   if (manage && user.role === 'user') return <Navigate to="/my" replace />;
   return <AppShell />;
+}
+
+function AdminOnly({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  return user?.role === 'admin' ? <>{children}</> : <Navigate to="/my" replace />;
 }
 
 function Welcome() {
@@ -57,8 +64,8 @@ export function App() {
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/minutes" element={<MinutesList />} />
         <Route path="/minutes/:id" element={<MinutesDetail />} />
-        <Route path="/settings" element={<Placeholder title="Settings" />} />
-        <Route path="/settings/import" element={<Placeholder title="Import users" />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/settings/import" element={<AdminOnly><ImportUsers /></AdminOnly>} />
       </Route>
       <Route path="*" element={<Navigate to="/my" replace />} />
     </Routes>

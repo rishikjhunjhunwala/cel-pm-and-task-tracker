@@ -37,6 +37,21 @@ function findUser(app, id) {
   try { return app.findRecordById('users', id); } catch (err) { return null; }
 }
 
+// Row-checks spreadsheet rows against the users and departments already stored.
+// Returns {results, depts}: checkImportRows output and a lowercase-name -> id map.
+function checkRows(app, rows) {
+  var imp = require('./importUsers.js');
+  var existing = { empCodes: new Set(), usernames: new Set(), emails: new Set() };
+  app.findAllRecords('users').forEach(function (u) {
+    existing.empCodes.add(u.getString('emp_code'));
+    existing.usernames.add(u.getString('username').toLowerCase());
+    existing.emails.add(u.email().toLowerCase());
+  });
+  var depts = {};
+  app.findAllRecords('departments').forEach(function (d) { depts[d.getString('name').trim().toLowerCase()] = d.id; });
+  return { results: imp.checkImportRows(rows, existing, Object.keys(depts)), depts: depts };
+}
+
 // Sends a plain-text mail only when SMTP is enabled; never throws, never logs the body.
 function sendMail(toAddresses, subject, text) {
   try {
@@ -93,6 +108,7 @@ module.exports = {
   applyTempPassword: applyTempPassword,
   adminRun: adminRun,
   findUser: findUser,
+  checkRows: checkRows,
   sendMail: sendMail,
   sendWelcomeMail: sendWelcomeMail,
 };
