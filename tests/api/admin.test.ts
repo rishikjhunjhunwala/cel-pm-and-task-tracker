@@ -198,3 +198,49 @@ describe('departments and categories', () => {
     expect(r.body.errors.map((e: any) => e.field)).toContain('category');
   });
 });
+
+describe('threshold validation', () => {
+  const ok = async () => (await pb.admin.collection('settings').getFullList())[0];
+  test('bad values are refused with 400, from admin and superuser alike; a valid update succeeds', async () => {
+    const s = await ok();
+    const cases: Record<string, unknown>[] = [
+      { max_days: 0 }, { max_days: -1 }, { active_count: 1.5 }, { load_warning: 'x' }, { commitment_target: 101 },
+      { f2_days: 366 }, { windows: {} }, { windows: { P1: 0, P2: 5, P3: 9 } }, { windows: { P1: 2, P2: 5.5, P3: 9 } },
+      { e1_days: { P1: 2, P2: 'x', P3: 7 } }, { windows: [2, 5, 9] },
+    ];
+    for (const c of cases) {
+      await expect(clients.AD.collection('settings').update(s.id, c), JSON.stringify(c)).rejects.toMatchObject({ status: 400 });
+      await expect(pb.admin.collection('settings').update(s.id, c), JSON.stringify(c)).rejects.toMatchObject({ status: 400 });
+    }
+    const after = await ok();
+    expect(after.windows).toEqual(s.windows);
+    expect(after.max_days).toBe(s.max_days);
+    await clients.AD.collection('settings').update(s.id, { windows: { P1: 3, P2: 6, P3: 10 }, commitment_target: 90 });
+    expect(await ok()).toMatchObject({ windows: { P1: 3, P2: 6, P3: 10 }, commitment_target: 90 });
+    await clients.AD.collection('settings').update(s.id, { windows: s.windows, commitment_target: s.commitment_target });
+  });
+});
+
+describe('category and gate rules', () => {
+  test('categories: only unrestricted project categories can be created; kind and restricted cannot be changed', async () => {
+    const col = clients.AD.collection('categories');
+    await expect(col.create({ name: 'Sneaky type', kind: 'type' })).rejects.toMatchObject({ status: 400 });
+    await expect(col.create({ name: 'Sneaky restricted', kind: 'project', restricted: true })).rejects.toMatchObject({ status: 400 });
+    await expect(col.create({ name: 'No kind' })).rejects.toMatchObject({ status: 400 });
+    const manpower = await pb.admin.collection('categories').getFirstListItem('name = "Manpower"');
+    await expect(col.update(manpower.id, { restricted: false })).rejects.toMatchObject({ status: 404 });
+    await expect(col.update(manpower.id, { kind: 'project' })).rejects.toMatchObject({ status: 404 });
+    expect((await pb.admin.collection('categories').getOne(manpower.id)).restricted).toBe(true);
+    await expect(col.update(manpower.id, { active: manpower.active })).resolves.toBeTruthy();
+  });
+
+  test('a locked admin or one who must change password cannot create a department or category', async () => {
+    await mkUser('LK', 'admin');
+    await pb.admin.collection('users').update(ids.LK, { locked: true });
+    await expect(clients.LK.collection('departments').create({ name: 'Locked dept' })).rejects.toMatchObject({ status: 400 });
+    await expect(clients.LK.collection('categories').create({ name: 'Locked cat', kind: 'project' })).rejects.toMatchObject({ status: 400 });
+    await pb.admin.collection('users').update(ids.LK, { locked: false, must_change_password: true });
+    await expect(clients.LK.collection('departments').create({ name: 'Temp dept' })).rejects.toMatchObject({ status: 400 });
+    expect(await pb.admin.collection('departments').getFullList({ filter: 'name ~ "dept"' })).toHaveLength(0);
+  });
+});
