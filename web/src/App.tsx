@@ -4,6 +4,11 @@ import { Placeholder } from './components/Placeholder';
 import { useAuth, welcomeStep } from './lib/auth';
 import { FirstSignIn } from './screens/FirstSignIn';
 import { Login } from './screens/Login';
+import { AssignedByMe } from './screens/AssignedByMe';
+import { MyTasks } from './screens/MyTasks';
+import { NewTask } from './screens/NewTask';
+import { TaskDetail } from './screens/TaskDetail';
+import { UpdateTask } from './screens/UpdateTask';
 
 /** Router guard: signed out -> /login; unfinished first sign-in -> its step; else the app. */
 function Guard({ manage }: { manage?: boolean }) {
@@ -38,11 +43,11 @@ export function App() {
       />
       <Route path="/welcome/:n" element={<Welcome />} />
       <Route element={<Guard />}>
-        <Route path="/my" element={<Placeholder title="My tasks" />} />
-        <Route path="/assigned" element={<Placeholder title="Assigned by me" />} />
-        <Route path="/new" element={<Placeholder title="New task" />} />
-        <Route path="/t/:code" element={<Placeholder title="Task" />} />
-        <Route path="/t/:code/update" element={<Placeholder title="Update task" />} />
+        <Route path="/my" element={<MyTasks />} />
+        <Route path="/assigned" element={<AssignedByMe />} />
+        <Route path="/new" element={<NewTask />} />
+        <Route path="/t/:code" element={<TaskDetail />} />
+        <Route path="/t/:code/update" element={<UpdateTask />} />
       </Route>
       <Route element={<Guard manage />}>
         <Route path="/review" element={<Placeholder title="Review meeting" />} />

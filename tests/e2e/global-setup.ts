@@ -1,10 +1,15 @@
 import { createServer, preview, build, type PreviewServer, type ViteDevServer } from 'vite';
 import PocketBase from 'pocketbase';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { startPb } from '../api/harness';
 
 export const WEB_PORT = 5199;
 const ADMIN_PW = 'Admin-pass-1';
+const dates = createRequire(import.meta.url)('../../server/pb_hooks/lib/dates.js') as {
+  todayIST(ms: number): string;
+  addDays(d: string, n: number): string;
+};
 const root = fileURLToPath(new URL('../../web', import.meta.url));
 
 /**
@@ -29,6 +34,9 @@ export default async function globalSetup() {
     await mk('inactiveuser', { active: false });
     await mk('expireduser', { must_change_password: true, temp_password_expires: '2020-01-01 00:00:00.000Z' });
 
+    await mk('palowner', { name: 'S. Pal', details_confirmed: true, welcome_seen: true });
+    process.env.TT_E2E_OWNER = 'palowner';
+
     const adminClient = new PocketBase(pb.url);
     await adminClient.collection('users').authWithPassword('admin', ADMIN_PW);
     const imp = await adminClient.send('/api/tt/users/import', {
@@ -41,6 +49,8 @@ export default async function globalSetup() {
     process.env.TT_E2E_USER = 'aghosh';
     process.env.TT_E2E_TEMP = imp.created[0].tempPassword;
     process.env.TT_E2E_PW = ADMIN_PW;
+
+    await seedOwnerTasks(pb, adminClient);
 
     process.env.VITE_PB_URL = pb.url;
     const server = { port: WEB_PORT, strictPort: true, host: '127.0.0.1' };
@@ -68,4 +78,37 @@ async function closeWeb(web: ViteDevServer | PreviewServer | undefined) {
   if (!web) return;
   if ('close' in web) await web.close();
   else await web.httpServer.close();
+}
+
+/**
+ * Two tasks for the owner-update spec, both assigned by admin to palowner. The RCA task has a
+ * next action that was due yesterday and is still pending, so it shows "Update late" and the
+ * update form asks for Kept / Not kept first.
+ */
+async function seedOwnerTasks(pb: Awaited<ReturnType<typeof startPb>>, adminClient: PocketBase) {
+  const today = dates.todayIST(Date.now());
+  const yesterday = dates.addDays(today, -1);
+  const owner = await pb.admin.collection('users').getFirstListItem('username = "palowner"');
+  const cat = (n: string) => pb.admin.collection('categories').getFirstListItem(`name = "${n}"`);
+  const area = await pb.admin.collection('areas').getFirstListItem('name = "Line 2"');
+  const make = async (title: string, category: string, priority: string, days: number) => {
+    const res = await adminClient.send('/api/tt/tasks', {
+      method: 'POST',
+      body: {
+        title, category: (await cat(category)).id, area: area.id, owner: owner.id, source: 'breakdown', priority,
+        target: dates.addDays(today, days), doneMeans: 'Root cause confirmed with evidence and countermeasure agreed',
+      },
+    });
+    return res.task.id as string;
+  };
+  const rca = await make('RCA – L2 main cylinder seal leak', 'Breakdown / RCA', 'P1', 2);
+  await make('Seal kit, L1 main cylinder PR 10004521 / PO 45001234', 'Procurement & spares', 'P2', 10);
+  await pb.admin.collection('tasks').update(rca, {
+    latest_update: 'Leak confirmed at gland, seal to be removed at next stop',
+    last_updated: dates.addDays(today, -3), next_action: 'Collect failed seal for inspection',
+    next_action_date: yesterday, next_action_source: 'owner',
+  });
+  await pb.admin.collection('next_actions').create({
+    task: rca, owner: owner.id, text: 'Collect failed seal for inspection', due: yesterday, source: 'owner', outcome: 'pending',
+  });
 }
