@@ -1,10 +1,12 @@
 /// <reference path="../pb_data/types.d.ts" />
 // Task endpoints support (Task 6):
 // - next_actions.outcome gains 'replaced' (superseded before its date, Rule 8.6 ruling).
-// - attachments: owner or support of the task may upload, as themselves.
+// - attachments: owner or support of the task may upload, as themselves; restricted
+//   (Manpower) tasks also need manpower_access or admin, as in the task visibility rule.
 // - tasks and next_actions get a `created` autodate (update baseline, history order).
 const ATTACH_CREATE =
   '@request.auth.id != "" && @request.auth.active = true && ' +
+  '(task.category.restricted = false || @request.auth.manpower_access = true || @request.auth.role = "admin") && ' +
   '(task.owner = @request.auth.id || task.support.id ?= @request.auth.id) && ' +
   '@request.body.uploaded_by = @request.auth.id';
 

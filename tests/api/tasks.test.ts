@@ -104,6 +104,8 @@ beforeAll(async () => {
     ['OL', 'Maintenance', 'user'], // loaded owner
   ];
   for (const [k, dept, role] of spec) await mkUser(k, dept, role);
+  await mkUser('H', 'HR', 'user', { manpower_access: true }); // manpower assigner/owner
+  await mkUser('H2', 'HR', 'user', { manpower_access: true });
 });
 afterAll(async () => {
   await pb?.stop();
@@ -388,5 +390,92 @@ describe('history', () => {
     expect((await api('X', 'GET', `/api/tt/tasks/${t.id}/history`)).status).toBe(404);
     expect((await api('OW', 'GET', `/api/tt/tasks/nope/history`)).status).toBe(404);
     expect((await api(null, 'GET', `/api/tt/tasks/${t.id}/history`)).status).toBe(401);
+  });
+});
+
+describe('review fixes', () => {
+  const pendingOf = async (taskId: string) => (await nextActions(taskId)).filter((n) => n.outcome === 'pending');
+
+  test('/update cannot drop or close, even on a self-assigned task', async () => {
+    const t = await createTask({ owner: ids.AS, support: [] });
+    const u = `/api/tt/tasks/${t.id}/update`;
+    for (const status of ['dropped', 'closed', 'open']) {
+      const r = await post('AS', u, goodUpdate({ status }));
+      expect(r.status, status).toBe(400);
+      expect(r.body.errors.map((e: any) => e.field)).toContain('status');
+    }
+    await attach('AS', t.id);
+    expect((await post('AS', u, goodUpdate({ status: 'done' }))).status).toBe(200);
+    // a done task cannot be updated (closing / sending back go through their own endpoints)
+    for (const status of ['closed', 'in_progress', '']) {
+      const r = await post('AS', u, goodUpdate({ status }));
+      expect(r.status, status).toBe(400);
+      expect(r.body.errors.map((e: any) => e.field)).toContain('status');
+    }
+    expect((await getTask(t.id)).status).toBe('done');
+  });
+
+  test('first update without a status moves Open to In progress', async () => {
+    const t = await createTask();
+    const { status: _s, ...noStatus } = goodUpdate();
+    const r = await post('OW', `/api/tt/tasks/${t.id}/update`, noStatus, '2026-12-17');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.task.status).toBe('in_progress');
+    expect(d(r.body.task.status_since)).toBe('2026-12-17');
+  });
+
+  test('next action owner is the task owner when support posts', async () => {
+    const t = await createTask();
+    expect((await post('SU', `/api/tt/tasks/${t.id}/update`, goodUpdate())).status).toBe(200);
+    const nas = await nextActions(t.id);
+    expect(nas[0].owner).toBe(ids.OW);
+  });
+
+  test('close, drop and reassign retire the pending next action; send-back keeps it', async () => {
+    const closed = await doneTask();
+    expect((await pendingOf(closed.id)).length).toBe(1);
+    expect((await post('AS', `/api/tt/tasks/${closed.id}/close`, {}, '2026-12-17')).status).toBe(200);
+    let nas = await nextActions(closed.id);
+    expect(nas.map((n) => n.outcome)).toEqual(['replaced']);
+    expect(d(nas[0].marked_on)).toBe('2026-12-17');
+
+    const sentBack = await doneTask();
+    expect((await post('AS', `/api/tt/tasks/${sentBack.id}/send-back`)).status).toBe(200);
+    expect((await pendingOf(sentBack.id)).length).toBe(1);
+
+    const dropped = await createTask();
+    expect((await post('OW', `/api/tt/tasks/${dropped.id}/update`, goodUpdate())).status).toBe(200);
+    expect((await post('AS', `/api/tt/tasks/${dropped.id}/drop`, { reason: 'No longer needed' })).status).toBe(200);
+    expect(await pendingOf(dropped.id)).toEqual([]);
+
+    const moved = await createTask({ support: [] });
+    expect((await post('OW', `/api/tt/tasks/${moved.id}/update`, goodUpdate())).status).toBe(200);
+    expect((await post('AS', `/api/tt/tasks/${moved.id}/reassign`, { ownerId: ids.SU, reason: 'Purchase to follow up' })).status).toBe(200);
+    nas = await nextActions(moved.id);
+    expect(nas.map((n) => n.outcome)).toEqual(['replaced']);
+  });
+
+  test('restricted category: owner, support and new owner need manpower access', async () => {
+    const mp = { category: catId['Manpower'], owner: ids.H, support: [] as string[] };
+    let r = await post('H', '/api/tt/tasks', newTaskInput({ ...mp, owner: ids.OW }));
+    expect(r.status).toBe(400);
+    expect(r.body.errors).toEqual([{ field: 'owner', msg: 'No access to Manpower tasks' }]);
+    r = await post('H', '/api/tt/tasks', newTaskInput({ ...mp, support: [ids.SU] }));
+    expect(r.status).toBe(400);
+    expect(r.body.errors.map((e: any) => e.field)).toEqual(['support']);
+    r = await post('AS', '/api/tt/tasks', newTaskInput(mp));
+    expect(r.status).toBe(403);
+    const t = await createTask(mp, 'H');
+    r = await post('H', `/api/tt/tasks/${t.id}/reassign`, { ownerId: ids.OW, reason: 'x' });
+    expect(r.status).toBe(400);
+    expect(r.body.errors.map((e: any) => e.field)).toEqual(['ownerId']);
+    r = await post('H', `/api/tt/tasks/${t.id}/reassign`, { ownerId: ids.admin1, reason: 'Admin to handle' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+
+    // attachments: a support person without manpower access cannot upload
+    const t2 = await createTask({ ...mp, owner: ids.H2 }, 'H');
+    await pb.admin.collection('tasks').update(t2.id, { support: [ids.SU] });
+    await expect(attach('SU', t2.id)).rejects.toBeTruthy();
+    await expect(attach('H2', t2.id)).resolves.toBeTruthy();
   });
 });

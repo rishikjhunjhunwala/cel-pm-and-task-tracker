@@ -36,8 +36,17 @@ routerAdd('POST', '/api/tt/tasks', (e) => {
       else support.push(id);
     });
     if (errors.length) return S.invalid(errors);
-    if (cat.getBool('restricted') && !c.user.manpower_access && c.user.role !== 'admin') {
-      return S.fail(403, 'category', 'You cannot assign tasks in this category');
+    if (cat.getBool('restricted')) {
+      if (!c.user.manpower_access && c.user.role !== 'admin') {
+        return S.fail(403, 'category', 'You cannot assign tasks in this category');
+      }
+      // Everyone on a restricted task must be able to see it.
+      const noAccess = 'No access to Manpower tasks';
+      if (!S.hasRestrictedAccess(owner)) errors.push({ field: 'owner', msg: noAccess });
+      support.forEach((id) => {
+        if (!S.hasRestrictedAccess(find('users', id))) errors.push({ field: 'support', msg: noAccess });
+      });
+      if (errors.length) return S.invalid(errors);
     }
 
     // Load warning counts the owner's open tasks before this one (Rule 8.9).
@@ -91,10 +100,16 @@ routerAdd('POST', '/api/tt/tasks/{id}/update', (e) => {
     if (!(t.owner && t.owner === uid) && t.support.indexOf(uid) < 0) {
       return S.fail(403, 'actor', 'Only the owner or support can update this task');
     }
-    const status = S.blank(b.status) ? t.status : String(b.status);
+    // Updates are for working tasks only; close/send-back/drop have their own endpoints.
+    if (!S.isOpen(t.status)) return S.fail(400, 'status', 'This task is ' + t.status + ' and cannot be updated');
+    let status;
     if (S.blank(b.status)) {
-      if (!S.isOpen(t.status)) return S.fail(403, 'status', 'This task is ' + t.status + ' and cannot change');
+      status = t.status === 'open' ? 'in_progress' : t.status; // §6: Open → In progress on first update
     } else {
+      status = String(b.status);
+      if (['in_progress', 'waiting', 'done'].indexOf(status) < 0) {
+        return S.fail(400, 'status', 'Status must be In progress, Waiting or Done');
+      }
       const tr = rules.canTransition(t, c.user, status);
       if (!tr.ok) return { status: 403, errors: tr.errors };
     }
@@ -124,7 +139,8 @@ routerAdd('POST', '/api/tt/tasks/{id}/update', (e) => {
     const nextAction = String(b.nextAction).trim();
     const newNa = new Record(c.app.findCollectionByNameOrId('next_actions'));
     newNa.set('task', t.id);
-    newNa.set('owner', uid);
+    // Commitment kept % is per task owner (§10), even when support posts the update.
+    newNa.set('owner', t.owner || uid);
     newNa.set('text', nextAction);
     newNa.set('due', b.nextActionDate);
     newNa.set('source', 'owner');
@@ -214,6 +230,7 @@ routerAdd('POST', '/api/tt/tasks/{id}/close', (e) => {
     rec.set('verified_by', c.user.id);
     rec.set('closed_at', c.today);
     c.app.save(rec);
+    S.retirePendingNextActions(c.app, c.t.id, c.today);
     S.addEvent(c.app, c.t.id, c.user.id, 'status', 'assigner', {
       from: c.t.status, to: 'closed', remark: S.blank(c.body.remark) ? '' : String(c.body.remark).trim(),
     });
@@ -259,6 +276,7 @@ routerAdd('POST', '/api/tt/tasks/{id}/drop', (e) => {
     rec.set('status_since', c.today);
     rec.set('drop_reason', reason);
     c.app.save(rec);
+    S.retirePendingNextActions(c.app, c.t.id, c.today);
     S.addEvent(c.app, c.t.id, c.user.id, 'status', 'assigner', { from: c.t.status, to: 'dropped', reason });
     S.refreshRanks(c.app, c.t.owner, c.today, c.settings);
     return { body: S.taskBody(c.app, c.t.id) };
@@ -282,6 +300,8 @@ routerAdd('POST', '/api/tt/tasks/{id}/reassign', (e) => {
       try { owner = c.app.findRecordById('users', b.ownerId); } catch (err) { owner = null; }
       if (!owner || !owner.getBool('active')) errors.push({ field: 'ownerId', msg: 'Owner must be an active user' });
       else if (owner.id === t.owner) errors.push({ field: 'ownerId', msg: 'Already the owner' });
+      else if (c.app.findRecordById('categories', c.task.getString('category')).getBool('restricted') &&
+        !S.hasRestrictedAccess(owner)) errors.push({ field: 'ownerId', msg: 'No access to Manpower tasks' });
     }
     if (S.blank(b.reason)) errors.push({ field: 'reason', msg: 'Reason is required' });
     if (errors.length) return S.invalid(errors);
@@ -292,6 +312,7 @@ routerAdd('POST', '/api/tt/tasks/{id}/reassign', (e) => {
     rec.set('support', t.support.filter((id) => id !== owner.id));
     rec.set('rank_override', 0);
     c.app.save(rec);
+    S.retirePendingNextActions(c.app, t.id, c.today); // the new owner sets their own
     S.addEvent(c.app, t.id, c.user.id, 'reassign', 'assigner', { from: t.owner, to: owner.id, reason });
     S.refreshRanks(c.app, t.owner, c.today, c.settings);
     S.refreshRanks(c.app, owner.id, c.today, c.settings);

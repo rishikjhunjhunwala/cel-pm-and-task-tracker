@@ -132,6 +132,22 @@ function pendingNextAction(app, taskId) {
   return list.length ? list[0] : null;
 }
 
+// Marks the task's pending next action(s) `replaced` (task closed, dropped or reassigned),
+// so they do not count as due-not-kept in commitment kept %.
+function retirePendingNextActions(app, taskId, today) {
+  app.findRecordsByFilter('next_actions', 'task = {:t} && outcome = "pending"', '', 0, 0, { t: taskId })
+    .forEach(function (na) {
+      na.set('outcome', 'replaced');
+      na.set('marked_on', today);
+      app.save(na);
+    });
+}
+
+// True when the user may hold tasks in a restricted (Manpower) category.
+function hasRestrictedAccess(userRec) {
+  return userRec.getBool('manpower_access') || userRec.getString('role') === 'admin';
+}
+
 // Runs fn(ctx) in one transaction and turns its result into a response.
 // fn returns {status, errors} to refuse (nothing is written before refusing) or
 // {body, after?} on success; `after` runs once the transaction has committed.
@@ -189,6 +205,8 @@ module.exports = {
   openTasksOf: openTasksOf,
   refreshRanks: refreshRanks,
   pendingNextAction: pendingNextAction,
+  retirePendingNextActions: retirePendingNextActions,
+  hasRestrictedAccess: hasRestrictedAccess,
   run: run,
   runOnTask: runOnTask,
   taskBody: taskBody

@@ -77,7 +77,10 @@ async function startOnce(): Promise<PbInstance> {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
     let output = '';
-    proc = spawn(binary, ['serve', '--http', `127.0.0.1:${port}`, ...dirs], {
+    // --hooksWatch=false: PocketBase otherwise restarts itself whenever a pb_hooks file
+    // changes (editing, git checkout/stash), dropping connections mid-run so every test in
+    // the file fails or is skipped; this was the intermittent "15 skipped" flake.
+    proc = spawn(binary, ['serve', '--http', `127.0.0.1:${port}`, '--hooksWatch=false', ...dirs], {
       stdio: ['ignore', 'pipe', 'pipe'],
       // TT_TEST_CLOCK lets tests pin "today" with the X-TT-Today header; never set in production.
       env: { ...process.env, TT_TEST_CLOCK: '1' },
