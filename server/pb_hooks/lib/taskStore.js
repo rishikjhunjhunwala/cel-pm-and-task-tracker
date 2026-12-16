@@ -67,6 +67,11 @@ function loadSettings(app) {
     max_days: rec.getInt('max_days'),
     active_count: rec.getInt('active_count'),
     load_warning: rec.getInt('load_warning'),
+    escalate_multiplier: rec.getInt('escalate_multiplier'),
+    e1_days: json(rec, 'e1_days'),
+    e4_days: rec.getInt('e4_days'),
+    f2_days: rec.getInt('f2_days'),
+    f3_days: rec.getInt('f3_days'),
   };
 }
 
@@ -201,6 +206,7 @@ module.exports = {
   invalid: invalid,
   todayFor: todayFor,
   dateOnly: dateOnly,
+  istDate: istDate,
   plainTask: plainTask,
   loadSettings: loadSettings,
   requireUser: requireUser,
