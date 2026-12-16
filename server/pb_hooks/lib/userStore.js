@@ -60,7 +60,19 @@ function sendWelcomeMail(email, name, username, tempPassword) {
     'The temporary password works for 72 hours. You will be asked to choose your own password at first sign-in.\n');
 }
 
+// Atomic: concurrent wrong passwords must each count; the 5th locks.
+function recordFailure(id) {
+  $app.db().newQuery('UPDATE users SET failed_logins = COALESCE(failed_logins, 0) + 1, ' +
+    'locked = CASE WHEN COALESCE(failed_logins, 0) + 1 >= {:max} THEN 1 ELSE locked END WHERE id = {:id}')
+    .bind({ max: MAX_FAILS, id: id }).execute();
+}
+function clearFailures(id) {
+  $app.db().newQuery('UPDATE users SET failed_logins = 0 WHERE id = {:id}').bind({ id: id }).execute();
+}
+
 module.exports = {
+  recordFailure: recordFailure,
+  clearFailures: clearFailures,
   MAX_FAILS: MAX_FAILS,
   genTempPassword: genTempPassword,
   inHours: inHours,

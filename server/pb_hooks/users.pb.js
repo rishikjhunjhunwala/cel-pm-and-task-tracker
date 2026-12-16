@@ -1,36 +1,51 @@
 /// <reference path="../pb_data/types.d.ts" />
 // Accounts: sign-in lockout, first sign-in, leavers, bulk import. Helpers in lib/userStore.js.
 
+// Usernames and emails are stored lowercase, whoever writes them (superuser, dashboard, import).
+const lowerIdentity = (e) => {
+  for (const f of ['username', 'email']) {
+    const v = e.record.getString(f);
+    if (v && v !== v.toLowerCase()) e.record.set(f, v.toLowerCase());
+  }
+  e.next();
+};
+onRecordCreate(lowerIdentity, 'users');
+onRecordUpdate(lowerIdentity, 'users');
+
 // Sign-in gate. Wrong passwords keep PocketBase's generic failure; 5 in a row lock the account.
+// The user is resolved case-insensitively and the gates always run on that record. The
+// failure counter is an atomic SQL update (concurrent attempts must not lose counts).
 onRecordAuthWithPasswordRequest((e) => {
   const U = require(__hooks + '/lib/userStore.js');
   const id = String(e.identity || '').trim().toLowerCase();
-  e.identity = id;
-  let user = null;
-  for (const field of ['username', 'email']) {
-    try { user = $app.findFirstRecordByData('users', field, id); break; } catch (err) { /* try next */ }
+  const found = new Record();
+  try {
+    $app.recordQuery('users')
+      .andWhere($dbx.exp('LOWER(username) = {:i} OR LOWER(email) = {:i}', { i: id }))
+      .limit(1).one(found);
+  } catch (err) {
+    return e.next(); // nobody by that name: PocketBase's generic failure
   }
-  if (!user) return e.next();
-  if (user.getBool('locked')) throw new BadRequestError('Account locked. Contact the admin.');
-  if (!user.getBool('active')) throw new BadRequestError('Account inactive. Contact the admin.');
-  if (user.getBool('must_change_password')) {
-    const exp = U.parseStamp(user.getString('temp_password_expires'));
-    if (!isNaN(exp) && exp < Date.now()) throw new BadRequestError('Temporary password expired. Contact the admin.');
-  }
-  e.record = user; // case-insensitive identity: PocketBase skips its own (exact-match) lookup
+  const check = (rec) => {
+    if (rec.getBool('locked')) throw new BadRequestError('Account locked. Contact the admin.');
+    if (!rec.getBool('active')) throw new BadRequestError('Account inactive. Contact the admin.');
+    if (rec.getBool('must_change_password')) {
+      const exp = U.parseStamp(rec.getString('temp_password_expires'));
+      if (!isNaN(exp) && exp < Date.now()) throw new BadRequestError('Temporary password expired. Contact the admin.');
+    }
+  };
+  check(found);
+  // Re-read right before the password check so a lock set by concurrent attempts is seen.
+  const user = $app.findRecordById('users', found.id);
+  check(user);
+  e.record = user; // PocketBase skips its own exact-match lookup and checks the password
   try {
     e.next();
   } catch (err) {
-    const fails = user.getInt('failed_logins') + 1;
-    user.set('failed_logins', fails);
-    if (fails >= U.MAX_FAILS) user.set('locked', true);
-    $app.save(user);
+    U.recordFailure(user.id);
     throw err;
   }
-  if (user.getInt('failed_logins') !== 0) {
-    user.set('failed_logins', 0);
-    $app.save(user);
-  }
+  if (user.getInt('failed_logins') !== 0) U.clearFailures(user.id);
 }, 'users');
 
 // Current user, including the first-sign-in flags the web app routes on.
@@ -59,6 +74,9 @@ routerAdd('POST', '/api/tt/me/password', (e) => {
     const pw = c.body.newPassword;
     if (typeof pw !== 'string' || pw.length < 8) return S.fail(400, 'newPassword', 'Password must be at least 8 characters');
     const u = c.app.findRecordById('users', c.user.id);
+    if (!u.getBool('must_change_password') && !(typeof c.body.currentPassword === 'string' && u.validatePassword(c.body.currentPassword))) {
+      return S.fail(400, 'currentPassword', 'Current password is wrong');
+    }
     if (u.validatePassword(pw)) return S.fail(400, 'newPassword', 'Choose a password different from the temporary one');
     u.setPassword(pw);
     u.refreshTokenKey();

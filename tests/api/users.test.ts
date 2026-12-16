@@ -107,6 +107,40 @@ describe('lockout and sign-in refusals', () => {
   });
 });
 
+describe('mixed-case identities and concurrency', () => {
+  test('identities are stored lowercase; gates apply by username and email in any case', async () => {
+    const u = await pb.admin.collection('users').create({
+      email: 'Mixed@Test.local', username: 'MixedUser', name: 'm', emp_code: 'E-mx',
+      password: PW, passwordConfirm: PW, department: deptId.Maintenance, role: 'user', active: true,
+    });
+    expect([u.username, u.email]).toEqual(['mixeduser', 'mixed@test.local']);
+    await pb.admin.collection('users').update(u.id, { username: 'MixedUser' });
+    expect((await pb.admin.collection('users').getOne(u.id)).username).toBe('mixeduser');
+
+    await pb.admin.collection('users').update(u.id, { locked: true });
+    for (const idn of ['MixedUser', 'mixeduser', 'Mixed@Test.local', 'MIXED@test.local']) {
+      expect(await authError(idn, PW)).toMatch(/locked/i);
+    }
+    await pb.admin.collection('users').update(u.id, { locked: false, active: false });
+    for (const idn of ['MixedUser', 'Mixed@Test.local']) expect(await authError(idn, PW)).toMatch(/inactive/i);
+    await pb.admin.collection('users').update(u.id, { active: true });
+    for (let i = 0; i < 5; i++) await authError('MixedUser', 'bad' + i);
+    const rec = await pb.admin.collection('users').getOne(u.id);
+    expect(rec.locked).toBe(true);
+    expect(rec.failed_logins).toBe(5);
+    expect(await authError('Mixed@Test.local', PW)).toMatch(/locked/i);
+  });
+
+  test('concurrent wrong passwords all count and lock the account', async () => {
+    await mkUser('CC', 'user');
+    await Promise.all(Array.from({ length: 12 }, (_, i) => authError('CC', 'bad' + i)));
+    const rec = await pb.admin.collection('users').getOne(ids.CC);
+    expect(rec.locked).toBe(true);
+    expect(rec.failed_logins).toBeGreaterThanOrEqual(5);
+    expect(await authError('CC', PW)).toMatch(/locked/i);
+  });
+});
+
 describe('admin endpoints', () => {
   test('non-admins get 403 on every admin endpoint', async () => {
     expect((await post('OW', '/api/tt/users/import', { rows: [], mode: 'ready_only' })).status).toBe(403);
@@ -171,6 +205,15 @@ describe('admin endpoints', () => {
     const rec = await pb.admin.collection('users').getOne(ids.FS);
     expect(rec.must_change_password).toBe(false);
     expect(await authError('fs', 'Brand-new-pw1')).toBe('OK');
+
+    // later changes need the current password
+    expect((await post('FS', '/api/tt/me/password', { newPassword: 'Another-pw-22' })).status).toBe(400);
+    const bad = await post('FS', '/api/tt/me/password', { currentPassword: 'nope', newPassword: 'Another-pw-22' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.errors[0].field).toBe('currentPassword');
+    const later = await post('FS', '/api/tt/me/password', { currentPassword: 'Brand-new-pw1', newPassword: 'Another-pw-22' });
+    expect(later.status).toBe(200);
+    clients.FS.authStore.save(later.body.token, null);
 
     expect((await post('FS', '/api/tt/me/welcome-seen')).status).toBe(200);
     expect((await post('FS', '/api/tt/me/confirm-details', { ok: true })).status).toBe(200);
