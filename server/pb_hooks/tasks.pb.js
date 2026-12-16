@@ -189,9 +189,12 @@ routerAdd('POST', '/api/tt/tasks/{id}/target', (e) => {
     if (!v.ok) return S.invalid(v.errors);
     let reviewId = '';
     if (!S.blank(b.reviewId)) {
-      try { reviewId = c.app.findRecordById('reviews', b.reviewId).id; } catch (err) {
+      let rv = null;
+      try { rv = c.app.findRecordById('reviews', b.reviewId); } catch (err) {
         return S.fail(400, 'reviewId', 'Unknown review');
       }
+      if (rv.getString('closed')) return S.fail(400, 'reviewId', 'This review is closed');
+      reviewId = rv.id;
     }
     const rec = c.task;
     rec.set('current_target', b.newTarget);

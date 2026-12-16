@@ -85,3 +85,19 @@ select { display: block; width: 100%; margin-top: .3rem; padding: .65rem .7rem; 
 .timeline .ev.review { border-color: var(--green); } .timeline .ev.owner { border-color: #234a9c; } .timeline .ev.assigner { border-color: #6b2a9c; }
 .done-means { background: #eef6ec; border-radius: 6px; padding: .5rem .8rem; margin: .6rem 0; }
 @media (max-width: 767px) { .with-panel { grid-template-columns: 1fr; } }
+
+/* Review meeting (projector): colour is always paired with a text tag */
+.scrollx { overflow-x: auto; }
+.ttable.review { min-width: 1500px; font-size: .88rem; }
+.ttable.review textarea, .ttable.review input, .ttable.review select { margin-top: 0; padding: .35rem .45rem; min-width: 8rem; }
+.ttable.review input[type=number] { min-width: 4rem; margin: .25rem 0; }
+.ttable.review tr.rv-green > td { background: #e4f0e2; }
+.ttable.review td.rv-amber { background: #fff1cc; }
+.ttable.review td.rv-amber-outline { outline: 2px solid #d8a31a; outline-offset: -2px; }
+.tag.red { background: #fdeceb; color: var(--red); }
+.strips { margin: .6rem 0; } .strip { margin: .2rem 0; padding: .3rem .6rem; background: #fff; border-left: 4px solid var(--green); }
+.filters .field { margin: .4rem .8rem .4rem 0; }
+@media print {
+  .sidebar, .bottombar, .no-print { display: none !important; }
+  .shell { display: block; } .content { padding: 0; } body { background: #fff; }
+}

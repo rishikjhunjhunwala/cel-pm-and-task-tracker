@@ -36,6 +36,14 @@ function describe(e: TaskEvent, task: Task, name: (id: string) => string): { kin
     case 'review_remark':
     case 'assigner_remark':
       return { kind: 'remark', lines: [d.remark] };
+    case 'review_entry': // the agreed next action itself is listed from next_actions
+      return {
+        kind: 'review change',
+        lines: [
+          d.priority && `Priority ${d.priority.from} → ${d.priority.to}`,
+          d.rankOverride && `Rank override ${d.rankOverride.from || 'none'} → ${d.rankOverride.to || 'none'}`,
+        ].filter(Boolean) as string[],
+      };
     case 'reminder_sent':
       return { kind: 'reminder', lines: [`Reminder sent to ${name(d.to)}`] };
     default:
@@ -46,9 +54,9 @@ function describe(e: TaskEvent, task: Task, name: (id: string) => string): { kin
 /** Timeline, newest first, with Owner / Assigner / Review tags. */
 export function History({ task, events, nextActions, names }: { task: Task; events: TaskEvent[]; nextActions: NextActionRow[]; names: Record<string, string> }) {
   const name = (id: string) => names[id] ?? '';
-  const items: Item[] = events.map((e) => ({
-    key: e.id, at: e.created, source: e.source, who: name(e.actor), ...describe(e, task, name),
-  }));
+  const items: Item[] = events
+    .map((e) => ({ key: e.id, at: e.created, source: e.source, who: name(e.actor), ...describe(e, task, name) }))
+    .filter((i) => i.kind !== 'review change' || i.lines.length > 0);
   // Next actions agreed in review have no event of their own; owner ones appear in the update.
   for (const n of nextActions.filter((n) => n.source === 'review')) {
     items.push({ key: n.id, at: n.created, source: 'review', who: '', kind: 'next action', lines: [`${n.text} · by ${dates.fmtShort(n.due)}`] });

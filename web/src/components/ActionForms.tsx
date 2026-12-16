@@ -29,14 +29,14 @@ function useSubmit(onDone: () => void) {
 }
 
 /** Assigner only (Rule 8.4): new target up to targetChangeCap, with a required remark. */
-export function TargetChangeForm({ task, settings, onDone, onCancel }: { task: Task; settings: Settings; onDone: () => void; onCancel: () => void }) {
+export function TargetChangeForm({ task, settings, reviewId, onDone, onCancel }: { task: Task; settings: Settings; reviewId?: string; onDone: () => void; onCancel: () => void }) {
   const today = todayNow();
   const cap = rules.targetChangeCap(task, today, settings);
   const [newTarget, setNew] = useState('');
   const [remark, setRemark] = useState('');
   const { errors, banner, busy, submit } = useSubmit(onDone);
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); void submit(`/api/tt/tasks/${task.id}/target`, { newTarget, remark }); }}>
+    <form className="panel" onSubmit={(e) => { e.preventDefault(); void submit(`/api/tt/tasks/${task.id}/target`, { newTarget, remark, reviewId }); }}>
       <h2>Change target date</h2>
       {banner && <p className="error banner" role="alert">{banner}</p>}
       <p className="muted small">Current target {dates.fmt(task.current_target)}. Overdue still counts from {dates.fmt(task.original_target)}.</p>

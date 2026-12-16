@@ -83,4 +83,42 @@ function buildImmediate(userId, items, tasks, today, appUrl) {
     text: r.text, html: r.html };
 }
 
-module.exports = { buildDigest: buildDigest, buildImmediate: buildImmediate };
+// One line of text describing a review event ({type, data}), shared by the R5 mail.
+function reviewLines(ev) {
+  var d = ev.data || {};
+  var out = [];
+  if (ev.type === 'review_remark') out.push('Remark: ' + d.remark);
+  else if (ev.type === 'target_change') {
+    out.push('Target date changed ' + dates.fmt(d.old) + ' to ' + dates.fmt(d.new) + ' (change ' + d.changeNo + '): ' + d.remark);
+  } else if (ev.type === 'review_entry') {
+    if (d.nextAction) out.push('Agreed next action: ' + d.nextAction + ' by ' + dates.fmt(d.nextActionDate));
+    if (d.priority) out.push('Priority ' + d.priority.from + ' to ' + d.priority.to);
+    if (d.rankOverride) out.push('Rank override ' + (d.rankOverride.from || 'none') + ' to ' + (d.rankOverride.to || 'none'));
+  }
+  return out;
+}
+
+// R5: review summary for one owner. entries: summary events of this owner's tasks.
+function buildReviewSummary(ownerName, chairName, today, entries, appUrl) {
+  var byTask = {};
+  var order = [];
+  entries.forEach(function (ev) {
+    if (!byTask[ev.taskId]) { byTask[ev.taskId] = { code: ev.code, title: ev.title, lines: [] }; order.push(ev.taskId); }
+    byTask[ev.taskId].lines = byTask[ev.taskId].lines.concat(reviewLines(ev));
+  });
+  var heading = 'Review meeting on ' + dates.fmt(today) + ' chaired by ' + chairName + '. Your tasks discussed:';
+  var text = 'Hello ' + ownerName + ',\n\n' + heading + '\n';
+  var html = '<p>Hello ' + esc(ownerName) + ',</p><p>' + esc(heading) + '</p><ul>';
+  order.forEach(function (id) {
+    var t = byTask[id];
+    var url = appUrl + '/t/' + t.code;
+    text += '\n' + t.code + ' ' + t.title + '\n' + t.lines.map(function (l) { return '  - ' + l; }).join('\n') + '\n  ' + url + '\n';
+    html += '<li><strong>' + esc(t.code) + '</strong> ' + esc(t.title) + '<ul>' +
+      t.lines.map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' +
+      '<a href="' + esc(url) + '">' + esc(url) + '</a></li>';
+  });
+  html += '</ul>';
+  return { subject: 'CEL Task Tracker · Review summary · ' + dates.fmt(today), text: text, html: html };
+}
+
+module.exports = { buildDigest: buildDigest, buildImmediate: buildImmediate, buildReviewSummary: buildReviewSummary, reviewLines: reviewLines };

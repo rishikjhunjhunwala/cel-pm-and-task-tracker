@@ -51,6 +51,7 @@ export default async function globalSetup() {
     process.env.TT_E2E_PW = ADMIN_PW;
 
     await seedOwnerTasks(pb, adminClient);
+    await seedReview(pb, adminClient);
 
     process.env.VITE_PB_URL = pb.url;
     const server = { port: WEB_PORT, strictPort: true, host: '127.0.0.1' };
@@ -111,4 +112,20 @@ async function seedOwnerTasks(pb: Awaited<ReturnType<typeof startPb>>, adminClie
   await pb.admin.collection('next_actions').create({
     task: rca, owner: owner.id, text: 'Collect failed seal for inspection', due: yesterday, source: 'owner', outcome: 'pending',
   });
+}
+
+/** For the review spec: a task for a second owner (the absentee) and a saved preset. */
+async function seedReview(pb: Awaited<ReturnType<typeof startPb>>, adminClient: PocketBase) {
+  const today = dates.todayIST(Date.now());
+  const owner = await pb.admin.collection('users').getFirstListItem('username = "aghosh"');
+  const cat = await pb.admin.collection('categories').getFirstListItem('name = "Improvement"');
+  const area = await pb.admin.collection('areas').getFirstListItem('name = "Line 1"');
+  await adminClient.send('/api/tt/tasks', {
+    method: 'POST',
+    body: {
+      title: 'Hydraulic oil sampling schedule', category: cat.id, area: area.id, owner: owner.id, source: 'review', priority: 'P3',
+      target: dates.addDays(today, 8), doneMeans: 'Quarterly sampling calendar published and first sample sent',
+    },
+  });
+  await adminClient.send('/api/tt/review-presets', { method: 'POST', body: { name: 'Weekly review', filters: { includeWaiting: true } } });
 }

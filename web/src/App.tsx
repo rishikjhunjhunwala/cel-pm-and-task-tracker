@@ -5,8 +5,10 @@ import { useAuth, welcomeStep } from './lib/auth';
 import { FirstSignIn } from './screens/FirstSignIn';
 import { Login } from './screens/Login';
 import { AssignedByMe } from './screens/AssignedByMe';
+import { MinutesDetail, MinutesList } from './screens/Minutes';
 import { MyTasks } from './screens/MyTasks';
 import { NewTask } from './screens/NewTask';
+import { ReviewMeeting } from './screens/ReviewMeeting';
 import { TaskDetail } from './screens/TaskDetail';
 import { UpdateTask } from './screens/UpdateTask';
 
@@ -50,9 +52,10 @@ export function App() {
         <Route path="/t/:code/update" element={<UpdateTask />} />
       </Route>
       <Route element={<Guard manage />}>
-        <Route path="/review" element={<Placeholder title="Review meeting" />} />
+        <Route path="/review" element={<ReviewMeeting />} />
         <Route path="/dashboard" element={<Placeholder title="Team dashboard" />} />
-        <Route path="/minutes" element={<Placeholder title="Meeting minutes" />} />
+        <Route path="/minutes" element={<MinutesList />} />
+        <Route path="/minutes/:id" element={<MinutesDetail />} />
         <Route path="/settings" element={<Placeholder title="Settings" />} />
         <Route path="/settings/import" element={<Placeholder title="Import users" />} />
       </Route>
