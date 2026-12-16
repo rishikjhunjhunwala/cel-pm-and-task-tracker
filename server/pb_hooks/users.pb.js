@@ -35,17 +35,17 @@ onRecordAuthWithPasswordRequest((e) => {
     }
   };
   check(found);
-  // Re-read right before the password check so a lock set by concurrent attempts is seen.
-  const user = $app.findRecordById('users', found.id);
-  check(user);
-  e.record = user; // PocketBase skips its own exact-match lookup and checks the password
-  try {
-    e.next();
-  } catch (err) {
-    U.recordFailure(user.id);
-    throw err;
+  U.reserveAttempt(found.id);
+  const user = $app.findRecordById('users', found.id); // read back after the reservation
+  check(user); // a lock set by this or a concurrent attempt refuses here
+  e.record = user; // PocketBase skips its own exact-match lookup
+  if (!user.validatePassword(String(e.password))) {
+    U.lockIfFailedOut(user.id);
+    e.next(); // PocketBase's generic failure
+    throw new BadRequestError('Failed to authenticate.');
   }
-  if (user.getInt('failed_logins') !== 0) U.clearFailures(user.id);
+  if (!U.clearIfUnlocked(user.id)) throw new BadRequestError('Account locked. Contact the admin.');
+  e.next();
 }, 'users');
 
 // Current user, including the first-sign-in flags the web app routes on.

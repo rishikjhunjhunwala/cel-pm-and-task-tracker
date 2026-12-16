@@ -141,6 +141,44 @@ describe('mixed-case identities and concurrency', () => {
   });
 });
 
+describe('lockout under concurrency', () => {
+  test('4 wrong then the correct password still signs in (5th attempt is not a failure)', async () => {
+    await mkUser('FO', 'user');
+    for (let i = 0; i < 4; i++) await authError('FO', 'bad' + i);
+    expect(await authError('FO', PW)).toBe('OK');
+    expect((await pb.admin.collection('users').getOne(ids.FO)).failed_logins).toBe(0);
+  });
+
+  test('bursts with the correct password in the middle never get a token once locked', async () => {
+    for (let round = 0; round < 4; round++) {
+      const key = 'BU' + round;
+      await mkUser(key, 'user');
+      const res = await Promise.all(Array.from({ length: 30 }, (_, i) =>
+        authError(key, i === 15 ? PW : 'bad' + i)));
+      expect(res.filter((r) => r === 'OK').length).toBeLessThanOrEqual(1);
+      const rec = await pb.admin.collection('users').getOne(ids[key]);
+      expect(rec.locked).toBe(true);
+      expect(await authError(key, PW)).toMatch(/locked/i);
+    }
+    // already locked: nothing in a burst gets through
+    await pb.admin.collection('users').update(ids.BU0, { locked: false, failed_logins: 0 });
+    for (let i = 0; i < 5; i++) await authError('BU0', 'bad' + i);
+    const res = await Promise.all(Array.from({ length: 30 }, (_, i) => authError('BU0', i === 15 ? PW : 'bad' + i)));
+    expect(res.filter((r) => r === 'OK')).toHaveLength(0);
+  });
+
+  test('a locked user\'s existing token is refused everywhere', async () => {
+    await mkUser('TK', 'admin');
+    const c = await signIn('TK');
+    await mkTask('TK-1', 'OW', 'AS');
+    expect((await c.collection('tasks').getList(1, 50)).items.length).toBeGreaterThan(0);
+    await pb.admin.collection('users').update(ids.TK, { locked: true });
+    expect((await api('TK', 'GET', '/api/tt/me')).status).toBe(403);
+    expect((await post('TK', `/api/tt/users/${ids.OW}/unlock`)).status).toBe(403);
+    expect((await c.collection('tasks').getList(1, 50)).items).toHaveLength(0);
+  });
+});
+
 describe('admin endpoints', () => {
   test('non-admins get 403 on every admin endpoint', async () => {
     expect((await post('OW', '/api/tt/users/import', { rows: [], mode: 'ready_only' })).status).toBe(403);

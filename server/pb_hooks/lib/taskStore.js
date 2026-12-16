@@ -76,6 +76,7 @@ function requireUser(e, opts) {
   var a = e.auth;
   if (!a) return fail(401, 'auth', 'Sign in first');
   if (a.collection().name !== 'users' || !a.getBool('active')) return fail(403, 'auth', 'Not allowed');
+  if (a.getBool('locked')) return fail(403, 'auth', 'Account locked. Contact the admin.');
   var must = a.getBool('must_change_password');
   if (must && !(opts && opts.allowMustChange)) return fail(403, 'auth', 'Set a new password first');
   return { user: { id: a.id, role: a.getString('role'), department: a.getString('department'), manpower_access: a.getBool('manpower_access'), must_change_password: must } };

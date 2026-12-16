@@ -60,19 +60,32 @@ function sendWelcomeMail(email, name, username, tempPassword) {
     'The temporary password works for 72 hours. You will be asked to choose your own password at first sign-in.\n');
 }
 
-// Atomic: concurrent wrong passwords must each count; the 5th locks.
-function recordFailure(id) {
+// Lockout bookkeeping is all single SQL statements so concurrent sign-ins cannot lose counts.
+// An attempt is reserved BEFORE the password is checked: the counter goes up first, and an
+// attempt that would be the 6th unresolved one locks the account and is refused. Of any burst,
+// only attempts whose reservation was 1..5 get to verify, so at most 4 other attempts can have
+// failed when a correct password gets through. Wrong password -> the reservation stands and the
+// account locks once 5 are recorded; correct password -> counter cleared only while unlocked.
+function reserveAttempt(id) {
   $app.db().newQuery('UPDATE users SET failed_logins = COALESCE(failed_logins, 0) + 1, ' +
-    'locked = CASE WHEN COALESCE(failed_logins, 0) + 1 >= {:max} THEN 1 ELSE locked END WHERE id = {:id}')
+    'locked = CASE WHEN COALESCE(failed_logins, 0) + 1 > {:max} THEN 1 ELSE locked END WHERE id = {:id} AND locked = 0')
     .bind({ max: MAX_FAILS, id: id }).execute();
 }
-function clearFailures(id) {
-  $app.db().newQuery('UPDATE users SET failed_logins = 0 WHERE id = {:id}').bind({ id: id }).execute();
+function lockIfFailedOut(id) {
+  $app.db().newQuery('UPDATE users SET locked = 1 WHERE id = {:id} AND COALESCE(failed_logins, 0) >= {:max}')
+    .bind({ max: MAX_FAILS, id: id }).execute();
+}
+// True when the counter was cleared (user still unlocked).
+function clearIfUnlocked(id) {
+  const res = $app.db().newQuery('UPDATE users SET failed_logins = 0 WHERE id = {:id} AND locked = 0')
+    .bind({ id: id }).execute();
+  return res.rowsAffected() > 0;
 }
 
 module.exports = {
-  recordFailure: recordFailure,
-  clearFailures: clearFailures,
+  reserveAttempt: reserveAttempt,
+  lockIfFailedOut: lockIfFailedOut,
+  clearIfUnlocked: clearIfUnlocked,
   MAX_FAILS: MAX_FAILS,
   genTempPassword: genTempPassword,
   inHours: inHours,
