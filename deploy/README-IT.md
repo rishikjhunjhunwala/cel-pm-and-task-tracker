@@ -98,20 +98,23 @@ Check the next morning: a new zip on the share and a "Copied" line in the log. L
 
 Do this on the server, never against live data:
 
-1. Create a scratch folder, e.g. `C:\restore-test\<yyyy-mm-dd>`. Copy the latest backup zip from the share (or from `pb_data\backups`) into it and unzip it there. The backup contains the `data.db` and storage files that make up a `pb_data` folder; the result should be `C:\restore-test\<date>\pb_data\data.db`.
-2. Create a superuser in the scratch copy:
+1. Create the scratch folders `C:\restore-test\<yyyy-mm-dd>\pb_data` and `C:\restore-test\<yyyy-mm-dd>\empty_hooks` (leave `empty_hooks` empty). Copy the latest backup zip from the share (or from `pb_data\backups`) and unzip it **into `C:\restore-test\<yyyy-mm-dd>\pb_data`**. The zip has `data.db` and the storage folders at its root (no `pb_data` wrapper), so you should see `C:\restore-test\<date>\pb_data\data.db`.
+2. Create a superuser in the scratch copy. Use the empty hooks folder, not the live `pb_hooks`:
 
    ```
    cd C:\cel-task-tracker
-   pocketbase.exe superuser upsert restore@test.local <temporary password> --dir C:\restore-test\<date>\pb_data --hooksDir C:\cel-task-tracker\pb_hooks --migrationsDir C:\cel-task-tracker\pb_migrations
+   pocketbase.exe superuser upsert restore@test.local <temporary password> --dir C:\restore-test\<date>\pb_data --hooksDir C:\restore-test\<date>\empty_hooks --migrationsDir C:\cel-task-tracker\pb_migrations
    ```
-3. Start it on port 8091 (not as a service; do not configure SMTP in it, so no real emails are sent):
+3. Start it on port 8091 (not as a service), again with the empty hooks folder:
 
    ```
-   pocketbase.exe serve --http 127.0.0.1:8091 --dir C:\restore-test\<date>\pb_data --hooksDir C:\cel-task-tracker\pb_hooks --migrationsDir C:\cel-task-tracker\pb_migrations --publicDir C:\cel-task-tracker\pb_public --hooksWatch=false
+   pocketbase.exe serve --http 127.0.0.1:8091 --dir C:\restore-test\<date>\pb_data --hooksDir C:\restore-test\<date>\empty_hooks --migrationsDir C:\cel-task-tracker\pb_migrations --publicDir C:\cel-task-tracker\pb_public --hooksWatch=false
    ```
-4. Open `http://127.0.0.1:8091/`, log in with a real user (or the superuser in `/_/`), and confirm tasks, comments and an attachment are present and the latest data matches the backup date.
-5. Stop it (Ctrl+C), delete the scratch folder, and record the result in the table below.
+
+   Why: the restored data carries the live SMTP settings and Application URL. With no hooks loaded, the digest and escalation cron jobs do not exist in the scratch instance, so it cannot email real users.
+4. Immediately after it starts, open `http://127.0.0.1:8091/_/`, sign in as `restore@test.local`, go to Settings > Mail settings and turn SMTP off (belt and braces). Do not use "Send test email".
+5. Open `http://127.0.0.1:8091/`, log in with a real user, and confirm tasks, comments and an attachment are present and the latest data matches the backup date. (Hooks are not loaded, so server-side rules and notifications are not exercised; this test proves the data restores and opens.)
+6. Stop it (Ctrl+C), delete the scratch folder, and record the result in the table below.
 
 Restore test results (IT to fill in; monthly):
 
@@ -119,7 +122,7 @@ Restore test results (IT to fill in; monthly):
 |------|-----------------|---------|----------------------------|--------------------|-------|
 |      |                 |         |                            |                    |       |
 
-To restore for real: stop the service, move `pb_data` aside, unzip the chosen backup as the new `pb_data`, start the service.
+To restore for real: stop the service, rename `C:\cel-task-tracker\pb_data` to `pb_data.old-<date>` (never delete it), create a new empty `C:\cel-task-tracker\pb_data`, unzip the chosen backup into it (`data.db` must sit directly in `pb_data`), then start the service and check `/api/health`.
 
 ## 6. Certificate renewal and upgrades
 
