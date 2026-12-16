@@ -137,10 +137,11 @@ test('H sees Manpower task; admin sees everything', async () => {
 });
 
 test('inactive user sees nothing', async () => {
-  await pb.admin.collection('users').update(ids.B, { active: false });
+  // sign-in is refused for inactive users, so deactivate while a session is already open
   const c = new PocketBase(pb.url);
   c.autoCancellation(false);
   await c.collection('users').authWithPassword('B', PW);
+  await pb.admin.collection('users').update(ids.B, { active: false });
   const list = await c.collection('tasks').getFullList();
   expect(list.length).toBe(0);
   await pb.admin.collection('users').update(ids.B, { active: true });
