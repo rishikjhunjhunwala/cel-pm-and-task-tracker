@@ -1,0 +1,57 @@
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { AppShell } from './components/AppShell';
+import { Placeholder } from './components/Placeholder';
+import { useAuth, welcomeStep } from './lib/auth';
+import { FirstSignIn } from './screens/FirstSignIn';
+import { Login } from './screens/Login';
+
+/** Router guard: signed out -> /login; unfinished first sign-in -> its step; else the app. */
+function Guard({ manage }: { manage?: boolean }) {
+  const { user, loading } = useAuth();
+  const loc = useLocation();
+  if (loading) return <div className="boot">Loading…</div>;
+  if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  const step = welcomeStep(user);
+  if (step) return <Navigate to={`/welcome/${step}`} replace />;
+  if (manage && user.role === 'user') return <Navigate to="/my" replace />;
+  return <AppShell />;
+}
+
+function Welcome() {
+  const { user, loading } = useAuth();
+  const n = Number(useParams().n);
+  if (loading) return <div className="boot">Loading…</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  const step = welcomeStep(user);
+  if (!step) return <Navigate to="/my" replace />;
+  if (step !== n) return <Navigate to={`/welcome/${step}`} replace />;
+  return <FirstSignIn step={step} />;
+}
+
+export function App() {
+  const { user, loading } = useAuth();
+  return (
+    <Routes>
+      <Route
+        path="/login"
+        element={user && !loading ? <Navigate to="/my" replace /> : <Login />}
+      />
+      <Route path="/welcome/:n" element={<Welcome />} />
+      <Route element={<Guard />}>
+        <Route path="/my" element={<Placeholder title="My tasks" />} />
+        <Route path="/assigned" element={<Placeholder title="Assigned by me" />} />
+        <Route path="/new" element={<Placeholder title="New task" />} />
+        <Route path="/t/:code" element={<Placeholder title="Task" />} />
+        <Route path="/t/:code/update" element={<Placeholder title="Update task" />} />
+      </Route>
+      <Route element={<Guard manage />}>
+        <Route path="/review" element={<Placeholder title="Review meeting" />} />
+        <Route path="/dashboard" element={<Placeholder title="Team dashboard" />} />
+        <Route path="/minutes" element={<Placeholder title="Meeting minutes" />} />
+        <Route path="/settings" element={<Placeholder title="Settings" />} />
+        <Route path="/settings/import" element={<Placeholder title="Import users" />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/my" replace />} />
+    </Routes>
+  );
+}

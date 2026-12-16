@@ -5,16 +5,26 @@
   "scripts": {
     "pb:get": "node scripts/get-pocketbase.mjs",
     "pb:dev": "server/pocketbase serve --dir server/pb_data --hooksDir server/pb_hooks --migrationsDir server/pb_migrations",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "web:dev": "npm run dev -w web",
+    "web:build": "npm run build -w web"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
     "@types/mailparser": "^3.9.0",
     "@types/node": "^26.6.12",
     "@types/smtp-server": "^3.5.13",
+    "jsdom": "^29.1.1",
     "mailparser": "^3.15.5",
     "pocketbase": "^0.29.0",
     "smtp-server": "^3.21.12",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "workspaces": [
+    "web"
+  ]
 }
