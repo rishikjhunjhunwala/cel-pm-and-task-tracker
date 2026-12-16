@@ -1,0 +1,73 @@
+// Hook-side helpers for account endpoints (users.pb.js). PocketBase/goja only.
+var S = require('./taskStore.js');
+
+var TEMP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; // no 0 O 1 l I
+var TEMP_HOURS = 72;
+var MAX_FAILS = 5;
+
+function genTempPassword() { return $security.randomStringWithAlphabet(10, TEMP_ALPHABET); }
+
+// Date field value for "now + hours".
+function inHours(h) { return new Date(Date.now() + h * 3600000).toISOString().replace('T', ' '); }
+
+function parseStamp(s) { return s ? Date.parse(String(s).replace(' ', 'T')) : NaN; }
+
+// Gives the user a new temp password: 72 h, must change, unlocked, old sessions end.
+// Returns the plain password; the caller saves the record.
+function applyTempPassword(rec) {
+  var pw = genTempPassword();
+  rec.setPassword(pw);
+  rec.refreshTokenKey();
+  rec.set('must_change_password', true);
+  rec.set('temp_password_expires', inHours(TEMP_HOURS));
+  rec.set('locked', false);
+  rec.set('failed_logins', 0);
+  return pw;
+}
+
+// Admin-only variant of S.run.
+function adminRun(e, fn) {
+  return S.run(e, function (ctx) {
+    if (ctx.user.role !== 'admin') return S.fail(403, 'actor', 'Admin only');
+    return fn(ctx);
+  });
+}
+
+function findUser(app, id) {
+  try { return app.findRecordById('users', id); } catch (err) { return null; }
+}
+
+// Sends a plain-text mail only when SMTP is enabled; never throws, never logs the body.
+function sendMail(toAddresses, subject, text) {
+  try {
+    var settings = $app.settings();
+    if (!settings.smtp.enabled || !toAddresses.length) return;
+    $app.newMailClient().send(new MailerMessage({
+      from: { address: settings.meta.senderAddress, name: settings.meta.senderName },
+      to: toAddresses.map(function (a) { return { address: a }; }),
+      subject: subject,
+      text: text,
+    }));
+  } catch (err) {
+    console.log('tt: mail failed: ' + subject);
+  }
+}
+
+function sendWelcomeMail(email, name, username, tempPassword) {
+  sendMail([email], 'Your CEL Task Tracker account',
+    'Hello ' + name + ',\n\nYour Task Tracker account is ready.\n\n' +
+    'Open: ' + $app.settings().meta.appURL + '\nUsername: ' + username + '\nTemporary password: ' + tempPassword + '\n\n' +
+    'The temporary password works for 72 hours. You will be asked to choose your own password at first sign-in.\n');
+}
+
+module.exports = {
+  MAX_FAILS: MAX_FAILS,
+  genTempPassword: genTempPassword,
+  inHours: inHours,
+  parseStamp: parseStamp,
+  applyTempPassword: applyTempPassword,
+  adminRun: adminRun,
+  findUser: findUser,
+  sendMail: sendMail,
+  sendWelcomeMail: sendWelcomeMail,
+};

@@ -71,11 +71,14 @@ function loadSettings(app) {
 }
 
 // Authenticated, active app user (not a superuser). Returns {user} or {status, errors}.
-function requireUser(e) {
+// Users who still have to set their own password are refused unless opts.allowMustChange.
+function requireUser(e, opts) {
   var a = e.auth;
   if (!a) return fail(401, 'auth', 'Sign in first');
   if (a.collection().name !== 'users' || !a.getBool('active')) return fail(403, 'auth', 'Not allowed');
-  return { user: { id: a.id, role: a.getString('role'), department: a.getString('department'), manpower_access: a.getBool('manpower_access') } };
+  var must = a.getBool('must_change_password');
+  if (must && !(opts && opts.allowMustChange)) return fail(403, 'auth', 'Set a new password first');
+  return { user: { id: a.id, role: a.getString('role'), department: a.getString('department'), manpower_access: a.getBool('manpower_access'), must_change_password: must } };
 }
 
 // Loads a task the request's user may see (tasks viewRule), else null.
@@ -151,8 +154,8 @@ function hasRestrictedAccess(userRec) {
 // Runs fn(ctx) in one transaction and turns its result into a response.
 // fn returns {status, errors} to refuse (nothing is written before refusing) or
 // {body, after?} on success; `after` runs once the transaction has committed.
-function run(e, fn) {
-  var auth = requireUser(e);
+function run(e, fn, opts) {
+  var auth = requireUser(e, opts);
   if (auth.errors) return e.json(auth.status, { errors: auth.errors });
   var ctx = { e: e, user: auth.user, today: todayFor(e), body: e.requestInfo().body || {} };
   var out = null;
