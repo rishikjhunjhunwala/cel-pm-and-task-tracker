@@ -1,0 +1,17 @@
+# Replace the two placeholders before use:
+#   tasks.<company domain>  -> the subdomain IT assigns (to confirm with IT)
+#   <office CIDR>           -> the office network range allowed to open the admin panel, e.g. 10.0.0.0/24
+tasks.<company domain> {
+	encode gzip
+
+	header Strict-Transport-Security "max-age=31536000"
+
+	# PocketBase admin panel and its API-side admin pages: office network only.
+	@admin_outside {
+		path /_/*
+		not remote_ip <office CIDR>
+	}
+	respond @admin_outside 403
+
+	reverse_proxy 127.0.0.1:8090
+}

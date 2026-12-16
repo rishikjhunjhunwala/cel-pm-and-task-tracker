@@ -5,7 +5,7 @@ node_modules/
 .superpowers/
 .DS_Store
 ~$*
-release/
+/release/
 web/dist/
 server/pb_public/
 test-results/

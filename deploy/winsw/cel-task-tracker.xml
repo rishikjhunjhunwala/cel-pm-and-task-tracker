@@ -1,0 +1,26 @@
+<!--
+  WinSW v2 service definition. Install steps are in deploy\README-IT.md.
+  Copy WinSW-x64.exe next to this file as C:\cel-task-tracker\cel-task-tracker.exe
+  and this file as C:\cel-task-tracker\cel-task-tracker.xml (same base name), then:
+    cel-task-tracker.exe install
+    cel-task-tracker.exe start
+-->
+<service>
+  <id>cel-task-tracker</id>
+  <name>CEL Task Tracker</name>
+  <description>CEL Task Tracker (PocketBase). Listens on 127.0.0.1:8090; Caddy publishes it over HTTPS.</description>
+  <workingdirectory>C:\cel-task-tracker</workingdirectory>
+  <executable>C:\cel-task-tracker\pocketbase.exe</executable>
+  <arguments>serve --http 127.0.0.1:8090 --dir C:\cel-task-tracker\pb_data --hooksDir C:\cel-task-tracker\pb_hooks --migrationsDir C:\cel-task-tracker\pb_migrations --publicDir C:\cel-task-tracker\pb_public --hooksWatch=false</arguments>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>15 sec</stoptimeout>
+  <logpath>C:\cel-task-tracker\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>

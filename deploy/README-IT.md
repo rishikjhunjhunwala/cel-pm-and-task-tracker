@@ -1,0 +1,152 @@
+# CEL Task Tracker: IT runbook
+
+Audience: CEL IT. Server software is one PocketBase executable (v0.40.6) that also serves the web app (PWA) from `pb_public`. Everything below is installed under `C:\cel-task-tracker`.
+
+## 0. Items to confirm with IT (open, not decided)
+
+These are open with IT. Nothing in this runbook assumes an answer; fill in the right-hand column and tell the project owner.
+
+| # | Item | Answer (IT to fill in) |
+|---|------|------------------------|
+| 1 | Server OS and version (steps below are written for Windows Server) | |
+| 2 | IT security approval for access over plant Wi-Fi and mobile data | |
+| 3 | Subdomain (`tasks.<company domain>`) and certificate route: Caddy (automatic or supplied certificate) or IIS reverse proxy | |
+| 4 | SMTP account on the CEL mail server (host, port, TLS, user, sender address) | |
+| 5 | Named IT contact for server, backups and certificate renewal | |
+| 6 | Password and session policy (minimum length, lockout, session lifetime) | |
+| 7 | Office network range (CIDR) allowed to open the admin panel | |
+| 8 | Backup share path (`\\<share>\cel-task-tracker`) and the account the scheduled task runs as | |
+
+Sizing: 40 to 60 users; attachments are compressed on upload and are expected to total a few GB per year, so plan disk for the data folder plus 7 local backups.
+
+## 1. Install the release
+
+1. Take `cel-task-tracker-<date>.zip` (built by `npm run release`). Unzip it so that `pocketbase.exe`, `pb_hooks`, `pb_migrations`, `pb_public` and `deploy` sit directly in `C:\cel-task-tracker`.
+2. Create `C:\cel-task-tracker\pb_data` and `C:\cel-task-tracker\logs`.
+3. Create the first admin (superuser). There is no automatic first-run setup, and credentials are chosen by IT and never stored in the release or the repo:
+
+   ```
+   cd C:\cel-task-tracker
+   pocketbase.exe superuser upsert <admin email> <password> --dir C:\cel-task-tracker\pb_data --hooksDir C:\cel-task-tracker\pb_hooks --migrationsDir C:\cel-task-tracker\pb_migrations
+   ```
+
+   Run this before the service starts for the first time. Keep the credentials in the IT password manager.
+   (Developers need the same one-time step before `npm run pb:dev`, using `server\pb_data`.)
+
+## 2. Windows service (WinSW)
+
+1. Download WinSW **v2** `WinSW-x64.exe` from the official GitHub releases page (https://github.com/winsw/winsw/releases). Verify its SHA-256 against the value published for that release (`Get-FileHash .\WinSW-x64.exe -Algorithm SHA256`) before using it. The release zip does not include WinSW.
+2. Copy it to `C:\cel-task-tracker\cel-task-tracker.exe` and copy `deploy\winsw\cel-task-tracker.xml` to `C:\cel-task-tracker\cel-task-tracker.xml` (the two names must match).
+3. In an elevated prompt in that folder:
+
+   ```
+   cel-task-tracker.exe install
+   cel-task-tracker.exe start
+   ```
+
+The service id is `cel-task-tracker`, startup is Automatic, it restarts after a failure (10, 30, then 60 seconds), and logs in `C:\cel-task-tracker\logs` roll over by size. PocketBase listens on `127.0.0.1:8090` only; users reach it through the reverse proxy.
+
+Check: `http://127.0.0.1:8090/api/health` on the server returns 200.
+
+## 3. HTTPS reverse proxy (mandatory)
+
+HTTPS is required (the PWA and logins must not run over plain HTTP).
+
+**Caddy** (`deploy\caddy\Caddyfile`): replace `tasks.<company domain>` with the real subdomain and `<office CIDR>` with the office network range, then run Caddy as a service with that file. It proxies to `127.0.0.1:8090`, sends an HSTS header, and returns 403 for `/_/*` (the admin panel) from anywhere outside the office range. Open ports 80 and 443 on the server firewall as the security approval allows; do not open 8090.
+
+**IIS alternative**: if IT prefers IIS, use IIS with URL Rewrite and Application Request Routing to reverse-proxy the site to `http://127.0.0.1:8090`, bind the certificate in IIS, and add the same rules (block `/_/*` outside the office range, HSTS). No IIS configuration is shipped.
+
+Check: `https://tasks.<company domain>/api/health` returns 200 from a phone on mobile data (only once item 2 in section 0 is approved), and `https://tasks.<company domain>/_/` is 403 from outside the office range.
+
+## 4. Application settings (superuser panel, `https://<host>/_/` from the office network)
+
+1. Settings > Application: set **Application URL** to `https://tasks.<company domain>` (used for the links in emails).
+2. Settings > Mail settings: set the sender and the SMTP server details from item 4 in section 0, then use "Send test email".
+3. Apply the password and session policy from item 6 in section 0 (login lockout, session length).
+4. Create the app users (import or by hand; see Pilot below).
+
+### Scheduled jobs (these run in UTC; times below are IST)
+
+| Job | UTC cron | IST |
+|-----|----------|-----|
+| Daily digest email | `30 3 * * *` | 09:00 every day |
+| Escalation check | `5 * * * *` | every hour at :05 |
+| Weekly snapshot and rank refresh | `0 1 * * 1` | Monday 06:30 |
+
+The server clock and time zone do not matter for these (they are fixed in UTC). On day 1 of the pilot, check that the 09:00 digest was received by a test user, and look in `C:\cel-task-tracker\logs` if not.
+
+## 5. Backups
+
+### 5.1 PocketBase built-in backup (nightly)
+
+Superuser panel > Settings > Backups: enable auto backups, cron `30 19 * * *` (UTC, which is 01:00 IST), keep the latest **7** locally. Backups are written to `C:\cel-task-tracker\pb_data\backups`. Use "Initialize backup" once to confirm it works.
+
+### 5.2 Copy to the share (30-day retention)
+
+`deploy\backup\copy-backups.ps1` copies new backup zips to a share and removes copies on the share older than 30 days. It skips files already copied (safe to rerun), writes `C:\cel-task-tracker\logs\copy-backups.log`, and never deletes anything from `pb_data\backups`.
+
+Create a scheduled task that runs daily at 02:00 (after the 01:00 IST backup), as an account with write access to the share:
+
+```
+schtasks /Create /TN "CEL Task Tracker backup copy" /SC DAILY /ST 02:00 /RU <service account> /RP * ^
+  /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\cel-task-tracker\deploy\backup\copy-backups.ps1 -Destination \\<share>\cel-task-tracker"
+```
+
+Check the next morning: a new zip on the share and a "Copied" line in the log. Look at the log weekly; an `ERROR` line means the copy failed.
+
+### 5.3 Restore test (monthly)
+
+Do this on the server, never against live data:
+
+1. Create a scratch folder, e.g. `C:\restore-test\<yyyy-mm-dd>`. Copy the latest backup zip from the share (or from `pb_data\backups`) into it and unzip it there. The backup contains the `data.db` and storage files that make up a `pb_data` folder; the result should be `C:\restore-test\<date>\pb_data\data.db`.
+2. Create a superuser in the scratch copy:
+
+   ```
+   cd C:\cel-task-tracker
+   pocketbase.exe superuser upsert restore@test.local <temporary password> --dir C:\restore-test\<date>\pb_data --hooksDir C:\cel-task-tracker\pb_hooks --migrationsDir C:\cel-task-tracker\pb_migrations
+   ```
+3. Start it on port 8091 (not as a service; do not configure SMTP in it, so no real emails are sent):
+
+   ```
+   pocketbase.exe serve --http 127.0.0.1:8091 --dir C:\restore-test\<date>\pb_data --hooksDir C:\cel-task-tracker\pb_hooks --migrationsDir C:\cel-task-tracker\pb_migrations --publicDir C:\cel-task-tracker\pb_public --hooksWatch=false
+   ```
+4. Open `http://127.0.0.1:8091/`, log in with a real user (or the superuser in `/_/`), and confirm tasks, comments and an attachment are present and the latest data matches the backup date.
+5. Stop it (Ctrl+C), delete the scratch folder, and record the result in the table below.
+
+Restore test results (IT to fill in; monthly):
+
+| Date | Backup zip used | Done by | Tasks/attachments present? | Result (pass/fail) | Notes |
+|------|-----------------|---------|----------------------------|--------------------|-------|
+|      |                 |         |                            |                    |       |
+
+To restore for real: stop the service, move `pb_data` aside, unzip the chosen backup as the new `pb_data`, start the service.
+
+## 6. Certificate renewal and upgrades
+
+- Certificate: with Caddy and a public domain, renewal is automatic; with a supplied or IIS certificate, the named IT contact renews it before expiry (item 5 in section 0).
+- Upgrade: take a manual backup, stop the service, replace `pocketbase.exe`, `pb_hooks`, `pb_migrations` and `pb_public` from the new release (never touch `pb_data`), start the service. Migrations apply automatically at start.
+
+## 7. Pilot checklist (for people, not code)
+
+Setup
+- [ ] Section 0 items answered; HTTPS and the Application URL working; SMTP test email received.
+- [ ] Maintenance and projects users created (bulk task import is out of scope), each with a working login on phone and PC; PWA installed on a few phones (Android and iOS).
+- [ ] Live tasks entered by hand for the pilot teams.
+- [ ] Day 1: first 09:00 IST digest received and checked.
+- [ ] First nightly backup present locally and on the share.
+
+Run
+- [ ] Two weekly reviews held in the app (Monday review after the weekly snapshot).
+- [ ] Monthly restore test done once during the pilot and recorded above.
+
+Week-1 baseline (record at the end of week 1; these are the spec section 14 measures)
+
+| Measure | Week-1 baseline | How to read it |
+|---------|-----------------|----------------|
+| Update compliance | | share of active tasks with an owner update in the week |
+| Overdue % | | overdue tasks as a share of open tasks |
+| Kept % | | share of next-action dates kept (not slipped) |
+| Tasks opened / closed | | counts for the week |
+| Review duration | | minutes the weekly review took |
+
+Take the figures from the team dashboard and weekly snapshots; compare weeks 2 and later against this baseline.
