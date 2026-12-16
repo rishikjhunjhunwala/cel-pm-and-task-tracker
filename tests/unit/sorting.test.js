@@ -27,6 +27,21 @@ describe('compareForReview', () => {
     const c = task({ id: 'c', priority: 'P1', original_target: '2026-12-10' });
     expect(sortIds([a, b, c])).toEqual(['c', 'b', 'a']);
   });
+  it('group 2: priority before staleness', () => {
+    const a = task({ id: 'a', priority: 'P3', next_action_date: '2026-12-15', last_updated: '2026-12-01' });
+    const b = task({ id: 'b', priority: 'P1', next_action_date: '2026-12-15', last_updated: '2026-12-14' });
+    expect(sortIds([a, b])).toEqual(['b', 'a']);
+  });
+  it('group 3: priority before target', () => {
+    const a = task({ id: 'a', priority: 'P3', current_target: '2026-12-18' });
+    const b = task({ id: 'b', priority: 'P1', current_target: '2026-12-22' });
+    expect(sortIds([a, b])).toEqual(['b', 'a']);
+  });
+  it('group 4: priority before target', () => {
+    const a = task({ id: 'a', priority: 'P3', current_target: '2027-01-10' });
+    const b = task({ id: 'b', priority: 'P1', current_target: '2027-01-20' });
+    expect(sortIds([a, b])).toEqual(['b', 'a']);
+  });
   it('group 2: longest since last_updated first', () => {
     const a = task({ id: 'a', next_action_date: '2026-12-15', last_updated: '2026-12-14' });
     const b = task({ id: 'b', next_action_date: '2026-12-15', last_updated: '2026-12-10' });

@@ -24,9 +24,10 @@ function compareForReview(a, b, today, settings) {
     r = cmp(a.priority, b.priority) ||
       (metrics.daysOverdue(b, today) - metrics.daysOverdue(a, today));
   } else if (ga === 2) {
-    r = cmp(a.last_updated || a.created, b.last_updated || b.created);
+    r = cmp(a.priority, b.priority) ||
+      cmp(a.last_updated || a.created, b.last_updated || b.created);
   } else if (ga === 3 || ga === 4) {
-    r = cmp(a.current_target, b.current_target);
+    r = cmp(a.priority, b.priority) || cmp(a.current_target, b.current_target);
   } else {
     r = cmp(a.status_since, b.status_since);
   }

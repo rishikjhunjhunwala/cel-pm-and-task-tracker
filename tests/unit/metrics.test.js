@@ -17,6 +17,11 @@ describe('daysOverdue / overdueBucket', () => {
     expect(m.daysOverdue(task({ original_target: '2026-12-01', status: 'closed' }), T)).toBe(0);
     expect(m.daysOverdue(task({ original_target: '2026-12-01', status: 'dropped' }), T)).toBe(0);
   });
+  it('0 when done (pending verification)', () => {
+    const t = task({ original_target: '2026-12-01', status: 'done' });
+    expect(m.daysOverdue(t, T)).toBe(0);
+    expect(m.overdueBucket(m.daysOverdue(t, T))).toBe('on_time');
+  });
   it('buckets', () => {
     expect(m.overdueBucket(0)).toBe('on_time');
     expect(m.overdueBucket(1)).toBe('1-7');

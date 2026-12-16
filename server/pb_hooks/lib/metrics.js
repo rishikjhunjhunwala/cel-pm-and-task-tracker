@@ -4,7 +4,7 @@ var dates = require('./dates.js');
 var OPEN = { open: true, in_progress: true, waiting: true };
 
 function daysOverdue(task, today) {
-  if (task.status === 'closed' || task.status === 'dropped') return 0;
+  if (!OPEN[task.status]) return 0;
   var d = dates.diffDays(today, task.original_target);
   return d > 0 ? d : 0;
 }
