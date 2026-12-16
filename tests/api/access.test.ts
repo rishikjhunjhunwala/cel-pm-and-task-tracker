@@ -167,10 +167,6 @@ test('users list: authenticated active only; reference data readable', async () 
   if (anon.status === 200) expect((await anon.json()).items).toEqual([]);
   else expect(anon.status).toBe(403);
 });
-  const anon = await fetch(pb.url + '/api/collections/users/records');
-  expect([200, 400, 403]).toContain(anon.status);
-  if (anon.status === 200) expect((await anon.json()).items).toEqual([]);
-});
 
 test('only admin can update settings', async () => {
   const s = (await pb.admin.collection('settings').getFullList())[0];
