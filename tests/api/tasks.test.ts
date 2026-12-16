@@ -479,3 +479,24 @@ describe('review fixes', () => {
     await expect(attach('H2', t2.id)).resolves.toBeTruthy();
   });
 });
+
+describe('owner load (Rule 8.9)', () => {
+  test('a caller from another department gets the true counts, done tasks excluded', async () => {
+    const before = (await api('X', 'GET', `/api/tt/users/${ids.OW}/load`)).body.open;
+    const a = await createTask({ target: '2026-12-20' });
+    await createTask({ target: '2026-12-20' });
+    await pb.admin.collection('tasks').update(a.id, { status: 'done' });
+    // X (Stores) cannot see OW's tasks...
+    expect((await pb.admin.collection('tasks').getFullList({ filter: `owner="${ids.OW}"` })).length).toBeGreaterThan(0);
+    expect((await clients.X.collection('tasks').getFullList({ filter: `owner="${ids.OW}"` })).length).toBe(0);
+    // ...but gets the counts.
+    const r = await api('X', 'GET', `/api/tt/users/${ids.OW}/load`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ open: before + 1, active: Math.min(before + 1, 5), overdue: r.body.overdue, threshold: 10 });
+    expect(Object.keys(r.body).sort()).toEqual(['active', 'open', 'overdue', 'threshold']);
+  });
+  test('unknown user is 404; signed-out is refused', async () => {
+    expect((await api('X', 'GET', '/api/tt/users/nosuchuser0000/load')).status).toBe(404);
+    expect((await api(null, 'GET', `/api/tt/users/${ids.OW}/load`)).status).toBe(401);
+  });
+});

@@ -213,3 +213,13 @@ export async function fetchHistory(taskId: string): Promise<{ events: TaskEvent[
     nextActions: h.nextActions.map(toNextAction),
   };
 }
+
+export interface OwnerLoad {
+  open: number;
+  active: number;
+  overdue: number;
+  threshold: number;
+}
+
+/** Counts of an owner's open tasks (server-side, so it does not depend on what the caller can see). */
+export const fetchOwnerLoad = (userId: string) => api.get<OwnerLoad>(`/api/tt/users/${userId}/load`);

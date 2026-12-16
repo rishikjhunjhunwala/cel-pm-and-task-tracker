@@ -360,3 +360,26 @@ routerAdd('GET', '/api/tt/tasks/{id}/history', (e) => {
     },
   }));
 });
+
+// Owner workload (Rule 8.9): counts only, so any signed-in user can check before assigning
+// without seeing tasks they cannot access.
+routerAdd('GET', '/api/tt/users/{id}/load', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  const sorting = require(__hooks + '/lib/sorting.js');
+  const metrics = require(__hooks + '/lib/metrics.js');
+  return S.run(e, (c) => {
+    let owner;
+    try { owner = c.app.findRecordById('users', e.request.pathValue('id')); } catch (err) { owner = null; }
+    if (!owner) return S.fail(404, 'id', 'User not found');
+    const open = S.openTasksOf(c.app, owner.id).map(S.plainTask);
+    const ranks = sorting.rankOwnerTasks(open, c.today, c.settings);
+    return {
+      body: {
+        open: open.length,
+        active: ranks.filter((r) => r.active).length,
+        overdue: open.filter((t) => metrics.daysOverdue(t, c.today) > 0).length,
+        threshold: c.settings.load_warning,
+      },
+    };
+  });
+});

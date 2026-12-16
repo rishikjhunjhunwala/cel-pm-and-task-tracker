@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { WindowDatePicker } from '../components/WindowDatePicker';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fetchOptions, fetchSettings, fetchTasks, fetchUsers, OPEN_FILTER, type Task } from '../lib/data';
+import { fetchOptions, fetchOwnerLoad, fetchSettings, fetchUsers, type OwnerLoad } from '../lib/data';
 import { dates } from '../lib/format';
 import { useLoad } from '../lib/hooks';
-import { metrics, rules, todayNow } from '../lib/shared';
+import { rules, todayNow } from '../lib/shared';
 
 const SOURCES: [string, string][] = [
   ['review', 'Review meeting'], ['breakdown', 'Breakdown'], ['pm_finding', 'PM finding'],
@@ -24,7 +24,8 @@ export function NewTask() {
 
   const [f, setF] = useState({ title: '', category: '', area: '', owner: '', source: '', priority: '', target: '', doneMeans: '', tags: '' });
   const [support, setSupport] = useState<string[]>([]);
-  const [ownerTasks, setOwnerTasks] = useState<Task[] | null>(null);
+  const [load, setLoad] = useState<OwnerLoad | 'error' | null>(null);
+  const latestOwner = useRef('');
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,16 +43,21 @@ export function NewTask() {
   const canRestricted = !!user && (user.manpower_access || user.role === 'admin');
   const ownerName = users.find((u) => u.id === f.owner)?.name ?? '';
 
-  // Load warning (Rule 8.9) is computed here from the owner's open tasks the user can see, as soon
-  // as the owner is picked; the create response carries the authoritative figure, which is shown
-  // after saving.
+  // Load warning (Rule 8.9): asked of the server as soon as the owner is picked, so it counts all
+  // of the owner's open tasks (not only those this user can see). Stale answers are ignored.
   async function pickOwner(id: string) {
     set('owner')(id);
-    setOwnerTasks(null);
-    if (id) setOwnerTasks(await fetchTasks(`owner = "${id}" && ${OPEN_FILTER}`).catch(() => []));
+    setLoad(null);
+    latestOwner.current = id;
+    if (!id) return;
+    try {
+      const l = await fetchOwnerLoad(id);
+      if (latestOwner.current === id) setLoad(l);
+    } catch {
+      if (latestOwner.current === id) setLoad('error');
+    }
   }
-  const open = ownerTasks?.length ?? 0;
-  const loadWarn = ownerTasks && open > settings.load_warning;
+  const loadWarn = load && load !== 'error' && load.open > load.threshold;
   const warnText = (name: string, n: number, active: number) => `${name} has ${n} open tasks (${active} active). You can still assign.`;
 
   async function save() {
@@ -102,12 +108,11 @@ export function NewTask() {
         {select('category', 'Category', categories.filter((c) => !c.restricted || canRestricted).map((c) => [c.id, c.name]))}
         {select('area', 'Area / Equipment', areas.map((a) => [a.id, a.name]))}
         {select('owner', 'Owner', users.map((u) => [u.id, u.name]), pickOwner)}
-        {ownerTasks && f.owner && (
+        {f.owner && load === 'error' && <p className="error small" role="status">Could not check workload</p>}
+        {f.owner && load && load !== 'error' && (
           <p className={loadWarn ? 'hint warn' : 'muted small'} role="status">
-            {loadWarn
-              ? warnText(ownerName, open, Math.min(open, settings.active_count))
-              : `${ownerName} · ${open} open`}
-            {loadWarn && <span className="small"> · {ownerTasks.filter((t) => metrics.daysOverdue(t, today) > 0).length} overdue</span>}
+            {loadWarn ? warnText(ownerName, load.open, load.active) : `${ownerName} · ${load.open} open`}
+            {loadWarn && <span className="small"> · {load.overdue} overdue</span>}
           </p>
         )}
         <div className="field">
