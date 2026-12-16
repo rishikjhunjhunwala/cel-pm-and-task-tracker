@@ -62,7 +62,12 @@ describe('validateUpdate', () => {
   it('commitment accepted when not required', () => expect(r.validateUpdate(task, null, inp({ commitment: 'kept' }), T, S).ok).toBe(true));
   it('waiting needs waitingOn', () => expect(has(r.validateUpdate(task, null, inp({ status: 'waiting' }), T, S), 'waitingOn')).toBe(true));
   it('done needs evidence', () => expect(has(r.validateUpdate(task, null, inp({ status: 'done', attachmentCount: 0 }), T, S), 'evidence')).toBe(true));
-  it('done with evidence ok without next action', () => expect(r.validateUpdate(task, null, inp({ status: 'done', attachmentCount: 1, nextAction: '', nextActionDate: '' }), T, S).ok).toBe(true));
+  it('done still requires next action and date', () => {
+    const res = r.validateUpdate(task, null, inp({ status: 'done', attachmentCount: 1, nextAction: '', nextActionDate: '' }), T, S);
+    expect(has(res, 'nextAction')).toBe(true);
+    expect(has(res, 'nextActionDate')).toBe(true);
+  });
+  it('done passes with next action, date and evidence', () => expect(r.validateUpdate(task, null, inp({ status: 'done', attachmentCount: 1 }), T, S).ok).toBe(true));
   it('vague latestUpdate', () => {
     const res = r.validateUpdate(task, null, inp({ latestUpdate: 'in progress' }), T, S);
     expect(msg(res, 'latestUpdate')).toBe('Updates like “in progress”, “pending” or “will check” are not accepted. Say what was done.');

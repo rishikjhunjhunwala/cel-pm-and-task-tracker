@@ -61,15 +61,13 @@ function validateUpdate(task, openNextAction, input, today, settings) {
   if (blank(input.latestUpdate)) errors.push({ field: 'latestUpdate', msg: 'Latest update is required' });
   else if (isVague(input.latestUpdate)) errors.push({ field: 'latestUpdate', msg: VAGUE_MSG });
 
-  if (status !== 'done') {
-    if (blank(input.nextAction)) errors.push({ field: 'nextAction', msg: 'Next action is required' });
-    else if (isVague(input.nextAction)) errors.push({ field: 'nextAction', msg: VAGUE_MSG });
-    if (blank(input.nextActionDate)) errors.push({ field: 'nextActionDate', msg: 'Next action date is required' });
-    else {
-      var cap = nextActionCap(task, today, settings);
-      if (input.nextActionDate < today) errors.push({ field: 'nextActionDate', msg: 'Next action date cannot be before today' });
-      else if (input.nextActionDate > cap) errors.push({ field: 'nextActionDate', msg: 'Next action date must be on or before ' + dates.fmt(cap) });
-    }
+  if (blank(input.nextAction)) errors.push({ field: 'nextAction', msg: 'Next action is required' });
+  else if (isVague(input.nextAction)) errors.push({ field: 'nextAction', msg: VAGUE_MSG });
+  if (blank(input.nextActionDate)) errors.push({ field: 'nextActionDate', msg: 'Next action date is required' });
+  else {
+    var cap = nextActionCap(task, today, settings);
+    if (input.nextActionDate < today) errors.push({ field: 'nextActionDate', msg: 'Next action date cannot be before today' });
+    else if (input.nextActionDate > cap) errors.push({ field: 'nextActionDate', msg: 'Next action date must be on or before ' + dates.fmt(cap) });
   }
   if (status === 'waiting' && blank(input.waitingOn)) errors.push({ field: 'waitingOn', msg: 'Say who or what you are waiting on' });
   if (status === 'done' && !(input.attachmentCount > 0)) errors.push({ field: 'evidence', msg: 'Attach evidence before marking done' });
