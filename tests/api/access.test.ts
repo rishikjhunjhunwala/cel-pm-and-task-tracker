@@ -191,3 +191,41 @@ test('DELETE any task as admin user via API is refused', async () => {
   });
   expect([403, 404]).toContain(res.status);
 });
+
+test('users.active defaults to true when not supplied', async () => {
+  const rec = await pb.admin.collection('users').create({
+    email: 'dflt@test.local', username: 'dflt', name: 'dflt', emp_code: 'E-dflt',
+    password: PW, passwordConfirm: PW, department: deptId['Stores'], role: 'user',
+  });
+  expect(rec.active).toBe(true);
+  const off = await pb.admin.collection('users').create({
+    email: 'off@test.local', username: 'off', name: 'off', emp_code: 'E-off',
+    password: PW, passwordConfirm: PW, department: deptId['Stores'], role: 'user', active: false,
+  });
+  expect(off.active).toBe(false);
+});
+
+test('only admin can update departments', async () => {
+  await expect(clients.A.collection('departments').update(deptId['HR'], { name: 'X' })).rejects.toMatchObject({ status: 404 });
+  const r = await clients.admin1.collection('departments').update(deptId['HR'], { shared_visibility: false });
+  expect(r.name).toBe('HR');
+});
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('attachment files are protected by task visibility', async () => {
+  const form = new FormData();
+  form.append('task', taskIds.manpower);
+  form.append('uploaded_by', ids.H);
+  form.append('file', new Blob([PNG], { type: 'image/png' }), 'doc.png');
+  const att = await pb.admin.collection('attachments').create(form);
+  const url = `${pb.url}/api/files/attachments/${att.id}/${att.file}`;
+  expect((await fetch(url)).status).toBe(404);
+  const tokS = await clients.S.files.getToken();
+  expect((await fetch(`${url}?token=${tokS}`)).status).toBe(404);
+  const tokH = await clients.H.files.getToken();
+  expect((await fetch(`${url}?token=${tokH}`)).status).toBe(200);
+});

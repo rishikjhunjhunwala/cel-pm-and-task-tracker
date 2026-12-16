@@ -48,7 +48,8 @@ migrate((app) => {
 
   const readAll = { list: AUTH, view: AUTH };
 
-  make('departments', [text('name', true), bool('shared_visibility')], readAll);
+  make('departments', [text('name', true), bool('shared_visibility')],
+    { list: AUTH, view: AUTH, update: ADMIN });
 
   // users: extend the built-in auth collection
   const users = app.findCollectionByNameOrId('users');
@@ -127,7 +128,7 @@ migrate((app) => {
   make('attachments', [
     rel('task', 'tasks', true),
     new FileField({
-      name: 'file', required: true, maxSelect: 1, maxSize: 5242880,
+      name: 'file', required: true, protected: true, maxSelect: 1, maxSize: 5242880,
       mimeTypes: [
         'image/jpeg', 'image/png', 'application/pdf',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -154,5 +155,25 @@ migrate((app) => {
     'task_events', 'tasks', 'review_presets', 'reviews', 'areas', 'categories']) {
     app.delete(app.findCollectionByNameOrId(n));
   }
+  // revert the users extension (PocketBase defaults) so departments can be deleted
+  const users = app.findCollectionByNameOrId('users');
+  for (const f of ['department', 'role', 'manpower_access', 'active', 'must_change_password',
+    'temp_password_expires', 'failed_logins', 'locked', 'details_confirmed', 'welcome_seen',
+    'username', 'emp_code']) {
+    const field = users.fields.getByName(f);
+    if (field) users.fields.removeById(field.id);
+  }
+  users.removeIndex('idx_users_username');
+  users.removeIndex('idx_users_emp_code');
+  const nameField = users.fields.getByName('name');
+  if (nameField) nameField.required = false;
+  users.passwordAuth.identityFields = ['email'];
+  users.authToken.duration = 1209600;
+  users.listRule = 'id = @request.auth.id';
+  users.viewRule = 'id = @request.auth.id';
+  users.createRule = '';
+  users.updateRule = 'id = @request.auth.id';
+  users.deleteRule = 'id = @request.auth.id';
+  app.save(users);
   app.delete(app.findCollectionByNameOrId('departments'));
 });
