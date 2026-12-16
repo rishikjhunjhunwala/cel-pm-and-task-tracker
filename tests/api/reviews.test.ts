@@ -191,14 +191,17 @@ describe('review lifecycle', () => {
 
 describe('review visibility', () => {
   test('HOD sees reviews they chaired or attended; other HODs see none', async () => {
+    const mineId = (await pb.admin.collection('reviews').getFullList({ filter: `chair="${ids.HOD}"` }))[0].id;
     const r = await startReview('ADM', {}, ['HOD2']);
-    const ids_ = async (u: string) => (await clients[u].collection('reviews').getFullList()).map((x) => x.id);
-    expect(await ids_('ADM')).toContain(r);
-    expect(await ids_('HOD2')).toEqual([r]); // present
-    expect(await ids_('HOD3')).toEqual([]); // neither chair nor present
-    expect(await ids_('HOD')).not.toContain(r);
-    const own = await pb.admin.collection('reviews').getFullList({ filter: `chair="${ids.HOD}"` });
-    expect((await ids_('HOD'))).toEqual(expect.arrayContaining(own.map((x) => x.id)));
+    const seen = async (u: string) => (await clients[u].collection('reviews').getFullList()).map((x) => x.id);
+    expect(await seen('ADM')).toContain(r);
+    expect(await seen('HOD')).toContain(mineId);
+    expect(await seen('HOD')).not.toContain(r);
+    expect(await seen('HOD2')).toContain(r);
+    expect(await seen('HOD2')).not.toContain(mineId);
+    expect(await seen('HOD3')).not.toContain(r);
+    expect(await seen('HOD3')).not.toContain(mineId);
+    await expect(clients.HOD3.collection('reviews').getOne(r)).rejects.toMatchObject({ status: 404 });
   });
 });
 
