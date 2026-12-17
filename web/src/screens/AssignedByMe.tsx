@@ -69,6 +69,12 @@ export function AssignedByMe() {
       )}
       {rules.isTargetPassed(t, today) && <Link className="btn sm" to={`/t/${t.code}?do=target`}>Change target date</Link>}
       {isOpen(t) && !t.owner && <Link className="btn sm" to={`/t/${t.code}?do=owner`}>Give new owner</Link>}
+      {(rules.isTargetPassed(t, today) || (isOpen(t) && !t.owner)) && (
+        <>
+          <Link className="btn sm" to={`/t/${t.code}?do=remark`}>Add remark</Link>
+          <Link className="btn sm" to={`/t/${t.code}?do=drop`}>Drop</Link>
+        </>
+      )}
       <Link className="btn sm" to={`/t/${t.code}`}>Open</Link>
     </>
   );
@@ -88,9 +94,9 @@ export function AssignedByMe() {
       <input className="search" type="search" placeholder="Search code, title, PR/PO no. or tag" aria-label="Search tasks" value={q} onChange={(e) => setQ(e.target.value)} />
       {view.shown.length === 0 && <p className="muted">No tasks here.</p>}
       {wide ? (
-        view.shown.length > 0 && <TaskTable tasks={view.shown} today={today} mode="assigner" actions={actions} />
+        view.shown.length > 0 && <TaskTable tasks={view.shown} today={today} mode="assigner" settings={settings} actions={actions} />
       ) : (
-        view.shown.map((t) => <TaskCard key={t.id} task={t} today={today} mode="assigner" actions={actions(t)} />)
+        view.shown.map((t) => <TaskCard key={t.id} task={t} today={today} mode="assigner" settings={settings} actions={actions(t)} />)
       )}
     </section>
   );

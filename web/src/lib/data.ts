@@ -134,16 +134,27 @@ export function normalizeTask(r: any): Task {
 
 const EXPAND = 'owner,assigner,category,area';
 
-export async function fetchSettings(): Promise<Settings> {
-  const list = await pb.collection('settings').getFullList();
-  const s = list[0] as any;
-  return {
-    windows: s.windows,
-    max_days: s.max_days,
-    active_count: s.active_count,
-    load_warning: s.load_warning,
-    commitment_target: s.commitment_target,
-  };
+let settingsCache: Promise<Settings> | null = null;
+
+/** The settings record, loaded once and cached (clearSettingsCache after the admin saves it). */
+export function fetchSettings(): Promise<Settings> {
+  if (!settingsCache) {
+    settingsCache = pb.collection('settings').getFullList().then((list) => {
+      const s = list[0] as any;
+      return {
+        windows: s.windows,
+        max_days: s.max_days,
+        active_count: s.active_count,
+        load_warning: s.load_warning,
+        commitment_target: s.commitment_target,
+      };
+    });
+    settingsCache.catch(() => { settingsCache = null; }); // retry on the next call
+  }
+  return settingsCache;
+}
+export function clearSettingsCache() {
+  settingsCache = null;
 }
 
 export async function fetchTasks(filter: string): Promise<Task[]> {

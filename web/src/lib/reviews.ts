@@ -73,12 +73,14 @@ export async function fetchOpenReview(userId: string): Promise<Review | null> {
   const rows = await pb.collection('reviews').getList(1, 1, { filter: pb.filter('chair = {:u} && closed = ""', { u: userId }) });
   return rows.items[0] ? toReview(rows.items[0]) : null;
 }
+// Minutes are served by /api/tt/reviews, which leaves out restricted (Manpower) entries for
+// callers without access; the collection does not expose the stored summary.
 export async function fetchReview(id: string): Promise<Review> {
-  return toReview(await pb.collection('reviews').getOne(id));
+  return toReview((await api.get<{ review: any }>(`/api/tt/reviews/${id}`)).review);
 }
 export async function fetchClosedReviews(from: string): Promise<Review[]> {
-  const rows = await pb.collection('reviews').getFullList({ filter: pb.filter('closed >= {:f}', { f: from }), sort: '-closed' });
-  return rows.map(toReview);
+  const r = await api.get<{ reviews: any[] }>(`/api/tt/reviews?from=${encodeURIComponent(from)}`);
+  return r.reviews.map(toReview);
 }
 export async function fetchPresets(userId: string): Promise<Preset[]> {
   const rows = await pb.collection('review_presets').getFullList({ filter: pb.filter('owner = {:u}', { u: userId }), sort: 'name' });
@@ -99,6 +101,8 @@ export interface EntryInput {
   nextActionDate?: string;
   priority?: string;
   rankOverride?: number;
+  /** The previous (pending) next action, when its date has come: kept or not (§12.7). */
+  commitment?: 'kept' | 'not_kept';
 }
 export const postEntry = (reviewId: string, input: EntryInput) => api.post(`/api/tt/reviews/${reviewId}/entry`, input);
 
@@ -106,6 +110,9 @@ export const postEntry = (reviewId: string, input: EntryInput) => api.post(`/api
 export function eventRows(ev: MinutesEvent): { change: string; detail: string }[] {
   const d = ev.data;
   if (ev.type === 'review_remark') return [{ change: 'Remark', detail: d.remark }];
+  if (ev.type === 'commitment') {
+    return [{ change: 'Previous next action', detail: `${d.outcome === 'kept' ? '✓ Kept' : '✕ Not kept'}: ${d.text} (due ${dates.fmt(d.due)})` }];
+  }
   if (ev.type === 'target_change') {
     return [{ change: `Target date (change ${d.changeNo})`, detail: `${dates.fmt(d.old)} → ${dates.fmt(d.new)} · ${d.remark}` }];
   }

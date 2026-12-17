@@ -61,6 +61,11 @@ export function UsersTab({ smtp }: { smtp: boolean }) {
     setNotice(`${u.name} is unlocked.`);
     reload();
   });
+  const reactivate = (u: AdminUser) => act(async () => {
+    await api.post(`/api/tt/users/${u.id}/reactivate`);
+    setNotice(`${u.name} is active again. Tasks that were unassigned or moved when they left stay where they are.`);
+    reload();
+  });
   const confirmPending = () => pending && act(async () => {
     const { kind, user: u } = pending;
     setPending(null);
@@ -136,6 +141,7 @@ export function UsersTab({ smtp }: { smtp: boolean }) {
                     <button type="button" className="sm" aria-label={`Edit ${u.name}`} onClick={() => { setEditing(u); setAdding(false); }}>Edit</button>
                     <button type="button" className="sm" aria-label={`Reset password for ${u.name}`} onClick={() => setPending({ kind: 'reset', user: u })}>Reset password</button>
                     {u.locked && <button type="button" className="sm" aria-label={`Unlock ${u.name}`} disabled={busy} onClick={() => void unlock(u)}>Unlock</button>}
+                    {!u.active && <button type="button" className="sm" aria-label={`Reactivate ${u.name}`} disabled={busy} onClick={() => void reactivate(u)}>Reactivate</button>}
                     {u.active && u.id !== me?.id && <button type="button" className="sm" aria-label={`Deactivate ${u.name}`} onClick={() => setPending({ kind: 'deactivate', user: u })}>Deactivate</button>}
                   </div>
                 </td>

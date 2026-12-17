@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ReassignForm, TargetChangeForm } from '../components/ActionForms';
+import { DropForm, EditTaskForm, ReassignForm, RemarkForm, ReopenForm, TargetChangeForm } from '../components/ActionForms';
 import { History } from '../components/History';
 import { PriorityBadge, StateBadge } from '../components/StateBadge';
 import { useAuth } from '../lib/auth';
@@ -29,7 +29,11 @@ export function TaskDetail() {
   const open = task.status === 'open' || task.status === 'in_progress' || task.status === 'waiting';
   const isAssigner = user?.id === task.assigner;
   const canUpdate = open && !!user && (user.id === task.owner || task.support.includes(user.id));
-  const canReassign = open && !task.owner && (isAssigner || user?.role === 'admin');
+  const isAdmin = user?.role === 'admin';
+  const canReassign = open && !task.owner && (isAssigner || isAdmin);
+  const canManage = (open || task.status === 'done') && (isAssigner || isAdmin); // drop, edit
+  const canRemark = (open || task.status === 'done') && isAssigner;
+  const canReopen = task.status === 'closed' && (isAssigner || isAdmin);
   const marked = history.nextActions.filter((n) => n.outcome === 'kept' || n.outcome === 'not_kept');
   const kept = marked.filter((n) => n.outcome === 'kept').length;
   const close = () => { setForm(''); setParams({}); };
@@ -40,7 +44,7 @@ export function TaskDetail() {
       <p className="small"><button className="linkish" onClick={() => nav(-1)}>← Back</button></p>
       <div className="row">
         <PriorityBadge priority={task.priority} />
-        <StateBadge task={task} today={today} />
+        <StateBadge task={task} today={today} settings={settings} />
         <span className="muted small">{task.code}</span>
       </div>
       <h1>{task.title}</h1>
@@ -48,9 +52,17 @@ export function TaskDetail() {
         {canUpdate && <Link className="btn primary" to={`/t/${task.code}/update`}>Update task</Link>}
         {open && isAssigner && <button onClick={() => setForm('target')}>Change target date</button>}
         {canReassign && <button onClick={() => setForm('owner')}>Give new owner</button>}
+        {canManage && <button onClick={() => setForm('edit')}>Edit task</button>}
+        {canRemark && <button onClick={() => setForm('remark')}>Add remark</button>}
+        {canManage && <button onClick={() => setForm('drop')}>Drop task</button>}
+        {canReopen && <button onClick={() => setForm('reopen')}>Reopen task</button>}
       </div>
       {form === 'target' && isAssigner && <TargetChangeForm task={task} settings={settings} onDone={done} onCancel={close} />}
       {form === 'owner' && canReassign && <ReassignForm task={task} users={users} onDone={done} onCancel={close} />}
+      {form === 'edit' && canManage && <EditTaskForm task={task} users={users} onDone={done} onCancel={close} />}
+      {form === 'remark' && canRemark && <RemarkForm task={task} onDone={done} onCancel={close} />}
+      {form === 'drop' && canManage && <DropForm task={task} onDone={done} onCancel={close} />}
+      {form === 'reopen' && canReopen && <ReopenForm task={task} onDone={done} onCancel={close} />}
 
       <dl className="details">
         <dt>Owner</dt><dd>{task.ownerName || 'Unassigned'}</dd>

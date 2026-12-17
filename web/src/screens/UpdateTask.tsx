@@ -97,7 +97,7 @@ function UpdateForm({ task, settings, pending, existing }: { task: Task; setting
       <p className="small"><Link to="/my">← My tasks</Link> › {task.code}</p>
       <div className="row">
         <PriorityBadge priority={task.priority} />
-        <StateBadge task={task} today={today} />
+        <StateBadge task={task} today={today} settings={settings} />
       </div>
       <h1>{task.title}</h1>
       <p className="muted small">{task.code} · Target {dates.fmt(task.current_target)} · {task.categoryName} · {task.areaName}</p>

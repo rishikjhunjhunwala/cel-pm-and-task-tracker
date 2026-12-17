@@ -26,17 +26,19 @@ export interface TaskLike {
   waiting_on?: string;
 }
 
-export const WINDOWS: Record<string, number> = { P1: 2, P2: 5, P3: 9 };
-
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export function stateLabel(task: TaskLike, today: string): string {
+export const TARGET_PASSED = 'Target passed – assigner review';
+
+/** State text of a task. `settings` is the settings record (update windows), see fetchSettings. */
+export function stateLabel(task: TaskLike, today: string, settings: { windows: Record<string, number> }): string {
   if (task.status === 'done') return 'Done · verify';
   if (task.status === 'waiting') return `Waiting on ${task.waiting_on ?? ''}`.trim();
   const over = metrics.daysOverdue(task, today);
-  if (over > 0) return `+${plural(over, 'day')} overdue`;
-  if (rules.isTargetPassed(task, today)) return 'Target passed – assigner review';
-  if (metrics.updateStatus(task, today, { windows: WINDOWS }) === 'late') return 'Update late';
+  const passed = rules.isTargetPassed(task, today);
+  if (over > 0) return `+${plural(over, 'day')} overdue${passed ? ` · ${TARGET_PASSED}` : ''}`;
+  if (passed) return TARGET_PASSED;
+  if (metrics.updateStatus(task, today, settings) === 'late') return 'Update late';
   const left = dates.diffDays(task.current_target, today);
   if (left === 0) return 'Due today';
   if (left > 0 && left <= 7) return `Due in ${plural(left, 'day')}`;

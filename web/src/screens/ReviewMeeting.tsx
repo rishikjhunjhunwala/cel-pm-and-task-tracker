@@ -52,6 +52,7 @@ interface Draft {
   date: string;
   priority: string;
   rank: string;
+  commitment: '' | 'kept' | 'not_kept';
 }
 
 interface RowCtx {
@@ -66,9 +67,10 @@ interface RowCtx {
   onTarget: (t: Task) => void;
 }
 
-function Row({ task, ctx }: { task: Task; ctx: RowCtx }) {
+export function ReviewRow({ task, ctx }: { task: Task; ctx: RowCtx }) {
   const { today, settings } = ctx;
-  const [draft, setDraft] = useState<Draft>({ remark: '', nextAction: '', date: '', priority: task.priority, rank: String(task.rank_override || '') });
+  const blankDraft = (): Draft => ({ remark: '', nextAction: '', date: '', priority: task.priority, rank: String(task.rank_override || ''), commitment: '' });
+  const [draft, setDraft] = useState<Draft>(blankDraft);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,6 +87,11 @@ function Row({ task, ctx }: { task: Task; ctx: RowCtx }) {
   const cap = rules.nextActionCap({ ...task, priority: draft.priority as Task['priority'] }, today, settings);
   const rankChanged = draft.rank !== String(task.rank_override || '');
   const dirty = !!(draft.remark.trim() || draft.nextAction.trim() || draft.date || draft.priority !== task.priority || rankChanged);
+  // §12.7: before a new next action replaces one whose date has come, ask "kept or not?".
+  const pending = nas.find((n) => n.outcome === 'pending');
+  const askKept = !!pending && rules.needsCommitmentMark(task, pending, today);
+  const newNext = !!(draft.nextAction.trim() || draft.date);
+  const missingMark = askKept && newNext && !draft.commitment;
 
   async function save() {
     setErrors({});
@@ -95,12 +102,13 @@ function Row({ task, ctx }: { task: Task; ctx: RowCtx }) {
     if (draft.nextAction.trim() || draft.date) {
       input.nextAction = draft.nextAction;
       input.nextActionDate = draft.date;
+      if (draft.commitment) input.commitment = draft.commitment;
     }
     if (draft.priority !== task.priority) input.priority = draft.priority;
     if (rankChanged) input.rankOverride = Number(draft.rank || 0);
     try {
       await postEntry(ctx.review.id, input);
-      setDraft({ remark: '', nextAction: '', date: '', priority: task.priority, rank: String(task.rank_override || '') });
+      setDraft(blankDraft());
       ctx.onSaved();
     } catch (e) {
       if (e instanceof ApiError) {
@@ -156,6 +164,14 @@ function Row({ task, ctx }: { task: Task; ctx: RowCtx }) {
       </td>
       <td>
         {agreed && <div className="small"><strong>Agreed:</strong> {task.next_action}</div>}
+        {askKept && (
+          <fieldset className="small">
+            <legend>Previous next action ({dates.fmtShort(pending!.due)}) kept?</legend>
+            <label className="radio"><input type="radio" name={`kept-${task.id}`} checked={draft.commitment === 'kept'} onChange={() => set({ commitment: 'kept' })} /> Kept</label>
+            <label className="radio"><input type="radio" name={`kept-${task.id}`} checked={draft.commitment === 'not_kept'} onChange={() => set({ commitment: 'not_kept' })} /> Not kept</label>
+          </fieldset>
+        )}
+        {errors.commitment && <p className="error small">{errors.commitment}</p>}
         <input aria-label="Agreed next action" value={draft.nextAction} onChange={(e) => set({ nextAction: e.target.value })} />
         {errors.nextAction && <p className="error small">{errors.nextAction}</p>}
       </td>
@@ -174,7 +190,8 @@ function Row({ task, ctx }: { task: Task; ctx: RowCtx }) {
           <option>P1</option><option>P2</option><option>P3</option>
         </select>
         <input type="number" min={0} max={99} aria-label="Rank override" placeholder="Rank" value={draft.rank} onChange={(e) => set({ rank: e.target.value })} />
-        <button className="primary sm" disabled={busy || !dirty} onClick={() => void save()}>Save entry</button>
+        <button className="primary sm" disabled={busy || !dirty || missingMark} onClick={() => void save()}>Save entry</button>
+        {missingMark && <p className="muted small">Mark the previous next action kept or not kept first.</p>}
         {banner && <p className="error small" role="alert">{banner}</p>}
         {(errors.priority || errors.rankOverride || errors.entry || errors.actor) && <p className="error small">{errors.priority || errors.rankOverride || errors.entry || errors.actor}</p>}
       </td>
@@ -306,7 +323,7 @@ export function ReviewMeeting() {
     <div className="scrollx">
       <table className="ttable review">
         <thead><tr>{HEAD.map((h) => <th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map((t) => <Row key={t.id} task={t} ctx={ctxFor(t)} />)}</tbody>
+        <tbody>{rows.map((t) => <ReviewRow key={t.id} task={t} ctx={ctxFor(t)} />)}</tbody>
       </table>
     </div>
   );

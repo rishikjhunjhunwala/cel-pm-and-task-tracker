@@ -17,12 +17,15 @@ export function MyTasks() {
   const [chip, setChip] = useState('all');
   const [q, setQ] = useState('');
   const { data, error } = useLoad(async () => {
-    const [settings, tasks, nas] = await Promise.all([
+    const [settings, tasks, supported, nas] = await Promise.all([
       fetchSettings(),
       fetchTasks(`owner = "${user!.id}" && ${OPEN_FILTER}`),
+      // Spec §3: tasks they own or support. Support tasks are listed apart and are not in the
+      // user's own counts or Active five (ranks are per owner, Rule 8.8).
+      fetchTasks(`support ?= "${user!.id}" && owner != "${user!.id}" && ${OPEN_FILTER}`),
       fetchMyNextActions(user!.id, weekStart(todayNow())),
     ]);
-    return { settings, tasks, nas };
+    return { settings, tasks, supported, nas };
   }, [user?.id]);
 
   const view = useMemo(() => {
@@ -43,7 +46,8 @@ export function MyTasks() {
       { key: 'all', label: 'All', count: tasks.length },
     ];
     const shown = sortForReview(tasks.filter(tests[chip]).filter((t) => matches(t, q)), today, settings);
-    return { chips, shown, settings };
+    const supported = sortForReview(data.supported.filter((t) => matches(t, q)), today, settings);
+    return { chips, shown, supported, settings };
   }, [data, chip, q, today]);
 
   if (error) return <p className="error" role="alert">{error}</p>;
@@ -67,9 +71,19 @@ export function MyTasks() {
         <div>
           {view.shown.length === 0 && <p className="muted">No tasks here.</p>}
           {wide ? (
-            view.shown.length > 0 && <TaskTable tasks={view.shown} today={today} mode="owner" />
+            view.shown.length > 0 && <TaskTable tasks={view.shown} today={today} mode="owner" settings={view.settings} />
           ) : (
-            view.shown.map((t) => <TaskCard key={t.id} task={t} today={today} mode="owner" />)
+            view.shown.map((t) => <TaskCard key={t.id} task={t} today={today} mode="owner" settings={view.settings} />)
+          )}
+          {view.supported.length > 0 && (
+            <section aria-labelledby="supported-h">
+              <h2 id="supported-h">Tasks I support</h2>
+              {wide ? (
+                <TaskTable tasks={view.supported} today={today} mode="owner" settings={view.settings} support />
+              ) : (
+                view.supported.map((t) => <TaskCard key={t.id} task={t} today={today} mode="owner" settings={view.settings} support />)
+              )}
+            </section>
           )}
         </div>
         {wide && (

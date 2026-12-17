@@ -44,6 +44,19 @@ function describe(e: TaskEvent, task: Task, name: (id: string) => string): { kin
           d.rankOverride && `Rank override ${d.rankOverride.from || 'none'} → ${d.rankOverride.to || 'none'}`,
         ].filter(Boolean) as string[],
       };
+    case 'edit': {
+      const LABEL: Record<string, string> = { title: 'Title', doneMeans: 'Done means', priority: 'Priority', support: 'Support', tags: 'Tags' };
+      const show = (k: string, v: unknown) => {
+        if (!Array.isArray(v)) return String(v ?? '');
+        const list = k === 'support' ? v.map((id) => name(id) || id) : v;
+        return list.length ? list.join(', ') : '—';
+      };
+      return {
+        kind: 'edited',
+        lines: Object.entries((d.changes ?? {}) as Record<string, { from: unknown; to: unknown }>)
+          .map(([k, c]) => `${LABEL[k] ?? k}: ${show(k, c.from)} → ${show(k, c.to)}`),
+      };
+    }
     case 'reminder_sent':
       return { kind: 'reminder', lines: [`Reminder sent to ${name(d.to)}`] };
     default:

@@ -5,6 +5,7 @@ import {
   fetchCategories, fetchDepartments, fetchMailStatus, fetchPresets, fetchThresholds,
   type Category, type Dept, type MailStatus, type ThresholdSettings,
 } from '../lib/adminData';
+import { clearSettingsCache } from '../lib/data';
 import { useAuth } from '../lib/auth';
 import { useLoad } from '../lib/hooks';
 import { pb } from '../lib/pb';
@@ -204,7 +205,7 @@ function ThresholdsTab() {
       e.preventDefault();
       if (!valid || s.busy) return;
       const { id, ...rest } = t;
-      void s.run(() => pb.collection('settings').update(id, rest), 'Thresholds saved.');
+      void s.run(async () => { await pb.collection('settings').update(id, rest); clearSettingsCache(); }, 'Thresholds saved.');
     }}>
       <p className="muted small">Whole numbers only. The daily digest runs at 09:00 IST.</p>
       {s.note}

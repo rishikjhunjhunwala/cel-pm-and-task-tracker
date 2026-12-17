@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import { pb } from './pb';
 
 export interface Me {
@@ -39,6 +39,7 @@ export function welcomeStep(u: Me): 1 | 2 | 3 | null {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Me | null>(null);
   const [loading, setLoading] = useState(pb.authStore.isValid);
+  const [offline, setOffline] = useState(false);
   const typed = useRef('');
 
   const refresh = useCallback(async () => {
@@ -48,10 +49,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       const { user: me } = await api.get<{ user: Me }>('/api/tt/me');
+      setOffline(false);
       setUser(me);
       return me;
-    } catch {
-      pb.authStore.clear();
+    } catch (e) {
+      // Only the server saying "not signed in / not allowed" ends the session. A network blip
+      // (shop-floor Wi-Fi) or a server error keeps the 30-day session; the user can retry.
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        pb.authStore.clear();
+        setOffline(false);
+      } else setOffline(true);
       setUser(null);
       return null;
     }
@@ -80,6 +87,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [user, loading, refresh],
   );
+  if (offline && !user && !loading) {
+    return (
+      <div className="boot">
+        <p className="error banner" role="alert">Cannot reach the server. Check the connection and try again. You are still signed in.</p>
+        <div className="row">
+          <button className="primary" onClick={() => { setLoading(true); void refresh().finally(() => setLoading(false)); }}>Retry</button>
+          <button onClick={() => { value.signOut(); setOffline(false); }}>Sign out</button>
+        </div>
+      </div>
+    );
+  }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
