@@ -45,6 +45,8 @@ var OTHER = 'Vendor / other';
 var ZERO = { open: 0, overdue: 0, opened: 0, closed: 0, due: 0, kept: 0 };
 
 function pct(num, den) { return den === 0 ? null : Math.round(num * 100 / den); }
+// Commitment kept % everywhere rounds down (as commitmentKept): 2 of 3 is 66%, never shown above the truth.
+function keptPct(kept, due) { return due === 0 ? null : Math.floor(kept * 100 / due); }
 function inRange(d, from, to) { return !!d && d >= from && d <= to; }
 function isClosedIn(t, from, to) { return t.status === 'closed' && inRange(t.closed_at, from, to); }
 
@@ -158,7 +160,7 @@ function buildDashboard(tasks, nextActions, snapshots, today, settings, departme
       prevCount: prevTot ? prevTot.overdue : null,
       prevPct: prevTot ? pct(prevTot.overdue, prevTot.open) : null
     },
-    kept: { due: kept4.due, kept: kept4.kept, pct: pct(kept4.kept, kept4.due), prevPct: pct(prevKept, prevDue) },
+    kept: { due: kept4.due, kept: kept4.kept, pct: keptPct(kept4.kept, kept4.due), prevPct: keptPct(prevKept, prevDue) },
     opened: { value: thisWeek.opened, prev: prevWeek.opened },
     closed: { value: thisWeek.closed, prev: prevWeek.closed }
   };

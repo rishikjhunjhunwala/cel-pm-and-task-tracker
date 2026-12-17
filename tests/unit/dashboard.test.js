@@ -89,6 +89,14 @@ describe('commitment kept', () => {
     expect(p.week).toMatchObject({ due: 2, kept: 0, pct: 0 });
     expect(dash.target).toBe(80);
   });
+  it('headline kept % rounds down like commitmentKept (2 of 3 = 66, not 67)', () => {
+    const nas = [na({ due: '2026-12-10' }), na({ due: '2026-12-11' }), na({ due: '2026-12-15', outcome: 'not_kept' })];
+    const h = build([task()], nas).headline;
+    expect(h.kept).toMatchObject({ due: 3, kept: 2, pct: 66 });
+    expect(h.kept.pct).toBe(m.commitmentKept(nas, '2026-11-19', T).pct);
+    const mk = (week, due, kept) => ({ week, data: { departments: { dm: { n: { open: 0, overdue: 0, opened: 0, closed: 0, due, kept } } } } });
+    expect(build([task()], [], [mk('2026-W50', 3, 2)]).headline.kept.prevPct).toBe(66);
+  });
   it('previous kept % from the four prior snapshots when present', () => {
     const mk = (week, due, kept) => ({ week, data: { departments: { dm: { n: { open: 0, overdue: 0, opened: 0, closed: 0, due, kept } } } } });
     const h = build([task()], [], [mk('2026-W47', 4, 2), mk('2026-W50', 6, 6), mk('2026-W40', 100, 0)]).headline;
