@@ -101,10 +101,12 @@ function canTransition(task, actor, to) {
   var from = task.status;
   var no = function (msg) { return { ok: false, errors: [{ field: 'status', msg: msg }] }; };
   var yes = { ok: true, errors: [] };
-  if (from === 'closed' || from === 'dropped') return no('This task is ' + from + ' and cannot change');
   var isOwner = !!task.owner && actor.id === task.owner;
   var isSupport = (task.support || []).indexOf(actor.id) >= 0;
   var isAssigner = actor.id === task.assigner || actor.role === 'admin';
+  // Reopen (spec 3: admin closes / reopens any task; the assigner verified it). Dropped is final.
+  if (from === 'closed' && to === 'in_progress' && isAssigner) return yes;
+  if (from === 'closed' || from === 'dropped') return no('This task is ' + from + ' and cannot change');
   var working = OPEN_STATES.indexOf(from) >= 0;
 
   if (to === from) {

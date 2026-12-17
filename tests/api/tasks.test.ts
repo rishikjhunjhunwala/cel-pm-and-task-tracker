@@ -435,17 +435,18 @@ describe('review fixes', () => {
     expect(nas[0].owner).toBe(ids.OW);
   });
 
-  test('close, drop and reassign retire the pending next action; send-back keeps it', async () => {
+  test('a done update leaves nothing pending; drop and reassign retire the pending next action', async () => {
+    // Final review #16: a Done update creates no pending next action (verification delay is
+    // not a missed commitment), so close and send-back find nothing pending.
     const closed = await doneTask();
-    expect((await pendingOf(closed.id)).length).toBe(1);
+    expect((await pendingOf(closed.id)).length).toBe(0);
     expect((await post('AS', `/api/tt/tasks/${closed.id}/close`, {}, '2026-12-17')).status).toBe(200);
     let nas = await nextActions(closed.id);
-    expect(nas.map((n) => n.outcome)).toEqual(['replaced']);
-    expect(d(nas[0].marked_on)).toBe('2026-12-17');
+    expect(nas).toEqual([]);
 
     const sentBack = await doneTask();
     expect((await post('AS', `/api/tt/tasks/${sentBack.id}/send-back`)).status).toBe(200);
-    expect((await pendingOf(sentBack.id)).length).toBe(1);
+    expect((await pendingOf(sentBack.id)).length).toBe(0);
 
     const dropped = await createTask();
     expect((await post('OW', `/api/tt/tasks/${dropped.id}/update`, goodUpdate())).status).toBe(200);

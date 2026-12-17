@@ -137,15 +137,20 @@ routerAdd('POST', '/api/tt/tasks/{id}/update', (e) => {
       if (marked) commitment = { nextActionId: naRec.id, text: naRec.getString('text'), due: na.due, outcome };
     }
     const nextAction = String(b.nextAction).trim();
-    const newNa = new Record(c.app.findCollectionByNameOrId('next_actions'));
-    newNa.set('task', t.id);
-    // Commitment kept % is per task owner (§10), even when support posts the update.
-    newNa.set('owner', t.owner || uid);
-    newNa.set('text', nextAction);
-    newNa.set('due', b.nextActionDate);
-    newNa.set('source', 'owner');
-    newNa.set('outcome', 'pending');
-    c.app.save(newNa);
+    // A Done update leaves nothing pending: its next action is shown on the task, but waiting
+    // for the assigner's verification must not count as a commitment not kept. Send-back asks
+    // for a fresh update, which sets the next commitment.
+    if (status !== 'done') {
+      const newNa = new Record(c.app.findCollectionByNameOrId('next_actions'));
+      newNa.set('task', t.id);
+      // Commitment kept % is per task owner (§10), even when support posts the update.
+      newNa.set('owner', t.owner || uid);
+      newNa.set('text', nextAction);
+      newNa.set('due', b.nextActionDate);
+      newNa.set('source', 'owner');
+      newNa.set('outcome', 'pending');
+      c.app.save(newNa);
+    }
 
     const rec = c.task;
     const latestUpdate = String(b.latestUpdate).trim();
@@ -257,6 +262,8 @@ routerAdd('POST', '/api/tt/tasks/{id}/send-back', (e) => {
     const rec = c.task;
     rec.set('status', 'in_progress');
     rec.set('status_since', c.today);
+    // Nothing is pending after a Done update: the owner's update is due now.
+    rec.set('next_action_date', c.today);
     c.app.save(rec);
     S.addEvent(c.app, c.t.id, c.user.id, 'status', 'assigner', {
       from: 'done', to: 'in_progress', remark: S.blank(c.body.remark) ? '' : String(c.body.remark).trim(),
@@ -284,6 +291,95 @@ routerAdd('POST', '/api/tt/tasks/{id}/drop', (e) => {
     S.addEvent(c.app, c.t.id, c.user.id, 'status', 'assigner', { from: c.t.status, to: 'dropped', reason });
     S.refreshRanks(c.app, c.t.owner, c.today, c.settings);
     return { body: S.taskBody(c.app, c.t.id) };
+  });
+});
+
+// Closed -> In progress with a reason, assigner or admin (spec §3). Dropped stays dropped.
+routerAdd('POST', '/api/tt/tasks/{id}/reopen', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  const rules = require(__hooks + '/lib/rules.js');
+  return S.runOnTask(e, (c) => {
+    if (c.user.id !== c.t.assigner && c.user.role !== 'admin') {
+      return S.fail(403, 'actor', 'Only the assigner or Admin can reopen a task');
+    }
+    const tr = rules.canTransition(c.t, c.user, 'in_progress');
+    if (c.t.status !== 'closed' || !tr.ok) return S.fail(403, 'status', 'Only a closed task can be reopened');
+    if (S.blank(c.body.reason)) return S.fail(400, 'reason', 'Reason is required');
+    const reason = String(c.body.reason).trim();
+    const rec = c.task;
+    rec.set('status', 'in_progress');
+    rec.set('status_since', c.today);
+    rec.set('verified_by', '');
+    rec.set('closed_at', '');
+    rec.set('next_action_date', c.today); // the owner's update is due now
+    c.app.save(rec);
+    S.addEvent(c.app, c.t.id, c.user.id, 'status', 'assigner', { from: 'closed', to: 'in_progress', reason });
+    S.refreshRanks(c.app, c.t.owner, c.today, c.settings);
+    return { body: S.taskBody(c.app, c.t.id) };
+  });
+});
+
+// Edit title, done means, priority, support, tags: assigner or admin (spec §3; Rule 8.7 bars
+// the owner). Validated as on create; logs an `edit` event with old -> new values.
+routerAdd('POST', '/api/tt/tasks/{id}/edit', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  return S.runOnTask(e, (c) => {
+    const t = c.t;
+    const b = c.body;
+    const rec = c.task;
+    if (c.user.id !== t.assigner && c.user.role !== 'admin') return S.fail(403, 'actor', 'Only the assigner or Admin can edit this task');
+    if (t.status === 'closed' || t.status === 'dropped') return S.fail(400, 'status', 'A ' + t.status + ' task cannot be edited');
+    const errors = [];
+    const changes = {};
+    const has = (k) => b[k] !== undefined && b[k] !== null;
+    const text = (k, field, label) => {
+      if (!has(k)) return;
+      const v = String(b[k]).trim();
+      if (!v) { errors.push({ field: k, msg: label + ' is required' }); return; }
+      if (v !== rec.getString(field)) changes[k] = { from: rec.getString(field), to: v };
+    };
+    text('title', 'title', 'Title');
+    text('doneMeans', 'done_means', 'What does done mean');
+    if (has('priority')) {
+      if (['P1', 'P2', 'P3'].indexOf(b.priority) < 0) errors.push({ field: 'priority', msg: 'Unknown priority' });
+      else if (b.priority !== t.priority) changes.priority = { from: t.priority, to: b.priority };
+    }
+    if (has('support')) {
+      if (!Array.isArray(b.support)) errors.push({ field: 'support', msg: 'Support must be a list of users' });
+      else {
+        const restricted = c.app.findRecordById('categories', rec.getString('category')).getBool('restricted');
+        const support = [];
+        b.support.forEach((id) => {
+          id = String(id);
+          if (id === t.owner || support.indexOf(id) >= 0) return;
+          let u = null;
+          try { u = c.app.findRecordById('users', id); } catch (err) { u = null; }
+          // People already on the task may stay even if they have since left.
+          if (t.support.indexOf(id) < 0 && (!u || !u.getBool('active'))) errors.push({ field: 'support', msg: 'Support must be active users' });
+          else if (restricted && (!u || !S.hasRestrictedAccess(u))) errors.push({ field: 'support', msg: 'No access to Manpower tasks' });
+          else support.push(id);
+        });
+        const same = support.length === t.support.length && support.every((id) => t.support.indexOf(id) >= 0);
+        if (!same) changes.support = { from: t.support, to: support };
+      }
+    }
+    if (has('tags')) {
+      if (!Array.isArray(b.tags)) errors.push({ field: 'tags', msg: 'Tags must be a list' });
+      else {
+        const old = S.json(rec, 'tags') || [];
+        const tags = [];
+        b.tags.map((x) => String(x).trim()).forEach((x) => { if (x && tags.indexOf(x) < 0) tags.push(x); });
+        if (JSON.stringify(tags) !== JSON.stringify(old)) changes.tags = { from: old, to: tags };
+      }
+    }
+    if (errors.length) return S.invalid(errors);
+    if (!Object.keys(changes).length) return S.fail(400, 'edit', 'Nothing to change');
+    const fields = { title: 'title', doneMeans: 'done_means', priority: 'priority', support: 'support', tags: 'tags' };
+    Object.keys(changes).forEach((k) => rec.set(fields[k], changes[k].to));
+    c.app.save(rec);
+    S.addEvent(c.app, t.id, c.user.id, 'edit', 'assigner', { changes });
+    if (changes.priority) S.refreshRanks(c.app, t.owner, c.today, c.settings);
+    return { body: S.taskBody(c.app, t.id) };
   });
 });
 
@@ -316,7 +412,7 @@ routerAdd('POST', '/api/tt/tasks/{id}/reassign', (e) => {
     rec.set('support', t.support.filter((id) => id !== owner.id));
     rec.set('rank_override', 0);
     c.app.save(rec);
-    S.retirePendingNextActions(c.app, t.id, c.today); // the new owner sets their own
+    S.settlePendingOnReassign(c.app, t.id, c.user.id, c.today); // the new owner sets their own
     S.addEvent(c.app, t.id, c.user.id, 'reassign', 'assigner', { from: t.owner, to: owner.id, reason });
     S.refreshRanks(c.app, t.owner, c.today, c.settings);
     S.refreshRanks(c.app, owner.id, c.today, c.settings);

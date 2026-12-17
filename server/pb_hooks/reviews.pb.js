@@ -42,6 +42,8 @@ routerAdd('POST', '/api/tt/reviews/{id}/entry', (e) => {
     const hasRemark = !S.blank(b.remark);
     if (!hasNext && !hasPriority && !hasRank && !hasRemark) return S.fail(400, 'entry', 'Nothing to save');
     if ((hasPriority || hasRank) && !R.isManager(c.user)) return S.fail(403, 'actor', 'Only Admin and HODs can change priority or rank');
+    const marked = b.commitment === 'kept' || b.commitment === 'not_kept';
+    if (!S.blank(b.commitment) && !marked) return S.fail(400, 'commitment', 'Commitment must be kept or not kept');
     if (hasPriority && ['P1', 'P2', 'P3'].indexOf(b.priority) < 0) return S.fail(400, 'priority', 'Unknown priority');
     const rank = hasRank ? Number(b.rankOverride) : t.rank_override;
     if (hasRank && !(Math.floor(rank) === rank && rank >= 0 && rank <= 99)) return S.fail(400, 'rankOverride', 'Rank must be a whole number from 0 to 99');
@@ -59,6 +61,12 @@ routerAdd('POST', '/api/tt/reviews/{id}/entry', (e) => {
       }
       if (!t.owner) errors.push({ field: 'taskId', msg: 'This task has no owner' });
     }
+    // §12.7: a pending next action whose date has come is asked "kept or not?" before a new one replaces it.
+    const pending = hasNext ? S.pendingNextAction(c.app, t.id) : null;
+    const pendingDue = pending ? S.dateOnly(pending.getString('due')) : '';
+    if (pending && !marked && rules.needsCommitmentMark(t, { outcome: 'pending', due: pendingDue }, c.today)) {
+      errors.push({ field: 'commitment', msg: 'Mark whether the previous next action was kept' });
+    }
     if (errors.length) return S.invalid(errors);
 
     const rid = rv.rec.id;
@@ -66,11 +74,14 @@ routerAdd('POST', '/api/tt/reviews/{id}/entry', (e) => {
     const entry = {};
     if (hasNext) {
       const nextAction = String(b.nextAction).trim();
-      const pending = S.pendingNextAction(c.app, t.id);
-      if (pending) { // superseded, not marked kept / not kept
-        pending.set('outcome', 'replaced');
+      if (pending) { // marked kept / not kept, else superseded before its date (replaced)
+        pending.set('outcome', marked ? b.commitment : 'replaced');
         pending.set('marked_on', c.today);
         c.app.save(pending);
+        if (marked) {
+          S.addEvent(c.app, t.id, c.user.id, 'commitment', 'review',
+            { nextActionId: pending.id, text: pending.getString('text'), due: pendingDue, outcome: b.commitment }, rid);
+        }
       }
       const na = new Record(c.app.findCollectionByNameOrId('next_actions'));
       na.set('task', t.id);
@@ -121,7 +132,7 @@ routerAdd('POST', '/api/tt/reviews/{id}/close', (e) => {
     review.set('summary', summary);
     c.app.save(review);
     return {
-      body: { review: c.app.findRecordById('reviews', review.id), minutes: summary },
+      body: { review: R.reviewBody(review, c.user), minutes: R.visibleSummary(summary, c.user) },
       after: () => { R.sendR5($app, summary, c.today); },
     };
   });
@@ -161,5 +172,31 @@ routerAdd('DELETE', '/api/tt/review-presets/{id}', (e) => {
     if (rec.getString('owner') !== c.user.id && c.user.role !== 'admin') return S.fail(403, 'actor', 'Not your preset');
     c.app.delete(rec);
     return { body: { ok: true } };
+  });
+});
+
+// Minutes (closed or open reviews the caller may see: admin, or an HOD who chaired or was present).
+// The stored summary is hidden from the collection API; restricted (Manpower) entries are left
+// out for callers who are not admin and have no Manpower access.
+routerAdd('GET', '/api/tt/reviews', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  const R = require(__hooks + '/lib/reviewStore.js');
+  return S.run(e, (c) => {
+    if (!R.isManager(c.user)) return S.fail(403, 'actor', 'Only Admin and HODs can see minutes');
+    const from = String(e.request.url.query().get('from') || '');
+    if (!S.DATE_RE.test(from)) return S.fail(400, 'from', 'From date must be YYYY-MM-DD');
+    const rows = c.app.findRecordsByFilter('reviews', 'closed != "" && closed >= {:f}', '-closed', 0, 0, { f: from + ' 00:00:00.000Z' });
+    return { body: { reviews: rows.filter((r) => R.canSee(r, c.user)).map((r) => R.reviewBody(r, c.user)) } };
+  });
+});
+
+routerAdd('GET', '/api/tt/reviews/{id}', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  const R = require(__hooks + '/lib/reviewStore.js');
+  return S.run(e, (c) => {
+    let rec = null;
+    try { rec = c.app.findRecordById('reviews', e.request.pathValue('id')); } catch (err) { rec = null; }
+    if (!rec || !R.canSee(rec, c.user)) return S.fail(404, 'id', 'Review not found');
+    return { body: { review: R.reviewBody(rec, c.user) } };
   });
 });

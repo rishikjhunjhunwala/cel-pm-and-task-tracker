@@ -114,9 +114,14 @@ describe('canTransition', () => {
   it('admin done->in_progress', () => expect(r.canTransition(task({ status: 'done' }), admin, 'in_progress').ok).toBe(true));
   it('owner dropped refused', () => expect(r.canTransition(task(), owner, 'dropped').ok).toBe(false));
   it('assigner dropped', () => expect(r.canTransition(task(), assigner, 'dropped').ok).toBe(true));
-  it('closed terminal', () => {
-    expect(r.canTransition(task({ status: 'closed' }), admin, 'in_progress').ok).toBe(false);
+  it('closed reopens to in_progress for the assigner or admin only; dropped is terminal', () => {
+    expect(r.canTransition(task({ status: 'closed' }), admin, 'in_progress').ok).toBe(true);
+    expect(r.canTransition(task({ status: 'closed' }), assigner, 'in_progress').ok).toBe(true);
+    expect(r.canTransition(task({ status: 'closed' }), owner, 'in_progress').ok).toBe(false);
+    expect(r.canTransition(task({ status: 'closed' }), admin, 'dropped').ok).toBe(false);
+    expect(r.canTransition(task({ status: 'closed' }), admin, 'open').ok).toBe(false);
     expect(r.canTransition(task({ status: 'dropped' }), assigner, 'open').ok).toBe(false);
+    expect(r.canTransition(task({ status: 'dropped' }), admin, 'in_progress').ok).toBe(false);
   });
   it('same status in_progress ok for owner', () => expect(r.canTransition(task({ status: 'in_progress' }), owner, 'in_progress').ok).toBe(true));
   it('same status done is error', () => expect(r.canTransition(task({ status: 'done' }), owner, 'done').ok).toBe(false));

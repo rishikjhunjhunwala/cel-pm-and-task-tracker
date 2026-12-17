@@ -48,6 +48,31 @@ onRecordAuthWithPasswordRequest((e) => {
   e.next();
 }, 'users');
 
+// Token refresh gate (a 30-day token must not outlive a lock, deactivation or expired temp password).
+onRecordAuthRefreshRequest((e) => {
+  const U = require(__hooks + '/lib/userStore.js');
+  const rec = $app.findRecordById('users', e.record.id);
+  if (rec.getBool('locked')) throw new ForbiddenError('Account locked. Contact the admin.');
+  if (!rec.getBool('active')) throw new ForbiddenError('Account inactive. Contact the admin.');
+  if (rec.getBool('must_change_password')) {
+    const exp = U.parseStamp(rec.getString('temp_password_expires'));
+    if (!isNaN(exp) && exp < Date.now()) throw new ForbiddenError('Temporary password expired. Contact the admin.');
+  }
+  e.next();
+}, 'users');
+
+// No self-service password reset (spec 3.2): the admin issues a new temporary password.
+onRecordRequestPasswordResetRequest(() => { throw new ForbiddenError('Contact the admin.'); }, 'users');
+onRecordConfirmPasswordResetRequest(() => { throw new ForbiddenError('Contact the admin.'); }, 'users');
+// PocketBase checks a confirm token before the hook above runs; refuse the route itself too.
+routerUse((e) => {
+  const m = /^\/api\/collections\/([^/]+)\/(request|confirm)-password-reset\/?$/.exec(e.request.url.path);
+  if (m && (m[1] === 'users' || m[1] === $app.findCollectionByNameOrId('users').id)) {
+    throw new ForbiddenError('Contact the admin.');
+  }
+  return e.next();
+});
+
 // Current user, including the first-sign-in flags the web app routes on.
 routerAdd('GET', '/api/tt/me', (e) => {
   const S = require(__hooks + '/lib/taskStore.js');
@@ -283,7 +308,7 @@ routerAdd('POST', '/api/tt/users/{id}/unlock', (e) => {
   });
 });
 
-// Leaver (Rule 8.12): owned open tasks become Unassigned, assigned open tasks move to the
+// Leaver (Rule 8.12): owned open tasks become Unassigned, assigned open and done tasks move to the
 // first active admin. Same bookkeeping as /reassign. Users are never deleted.
 routerAdd('POST', '/api/tt/users/{id}/deactivate', (e) => {
   const S = require(__hooks + '/lib/taskStore.js');
@@ -307,8 +332,9 @@ routerAdd('POST', '/api/tt/users/{id}/deactivate', (e) => {
       S.retirePendingNextActions(c.app, rec.id, c.today);
       S.addEvent(c.app, rec.id, c.user.id, 'reassign', 'system', { from: u.id, to: null, reason: 'Owner deactivated' });
     });
+    // Done tasks too: they wait for the assigner's verification.
     const assigned = c.app.findRecordsByFilter('tasks',
-      'assigner = {:a} && (status = "open" || status = "in_progress" || status = "waiting")', '', 0, 0, { a: u.id });
+      'assigner = {:a} && (status = "open" || status = "in_progress" || status = "waiting" || status = "done")', '', 0, 0, { a: u.id });
     assigned.forEach((rec) => {
       rec.set('assigner', admin.id);
       c.app.save(rec);
@@ -316,5 +342,20 @@ routerAdd('POST', '/api/tt/users/{id}/deactivate', (e) => {
         { field: 'assigner', from: u.id, to: admin.id, reason: 'Assigner deactivated' });
     });
     return { body: { id: u.id, unassigned: owned.length, reassignedAssigner: assigned.length } };
+  });
+});
+
+// Rejoiner: the account works again (same username, password unchanged). Tasks that were
+// unassigned or moved at deactivation stay where they are.
+routerAdd('POST', '/api/tt/users/{id}/reactivate', (e) => {
+  const S = require(__hooks + '/lib/taskStore.js');
+  const U = require(__hooks + '/lib/userStore.js');
+  return U.adminRun(e, (c) => {
+    const u = U.findUser(c.app, e.request.pathValue('id'));
+    if (!u) return S.fail(404, 'id', 'User not found');
+    if (u.getBool('active')) return S.fail(400, 'id', 'This user is already active');
+    u.set('active', true);
+    c.app.save(u);
+    return { body: { id: u.id } };
   });
 });

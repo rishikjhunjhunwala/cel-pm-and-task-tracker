@@ -153,6 +153,23 @@ function retirePendingNextActions(app, taskId, today) {
     });
 }
 
+// On reassign: a pending next action whose date has passed was missed (not kept, logged as a
+// commitment event); one still in the future is superseded (replaced).
+function settlePendingOnReassign(app, taskId, actorId, today) {
+  app.findRecordsByFilter('next_actions', 'task = {:t} && outcome = "pending"', '', 0, 0, { t: taskId })
+    .forEach(function (na) {
+      var due = dateOnly(na.getString('due'));
+      var outcome = due < today ? 'not_kept' : 'replaced';
+      na.set('outcome', outcome);
+      na.set('marked_on', today);
+      app.save(na);
+      if (outcome === 'not_kept') {
+        addEvent(app, taskId, actorId, 'commitment', 'assigner',
+          { nextActionId: na.id, text: na.getString('text'), due: due, outcome: outcome, auto: 'reassign' });
+      }
+    });
+}
+
 // True when the user may hold tasks in a restricted (Manpower) category.
 function hasRestrictedAccess(userRec) {
   return userRec.getBool('manpower_access') || userRec.getString('role') === 'admin';
@@ -217,8 +234,10 @@ module.exports = {
   refreshRanks: refreshRanks,
   pendingNextAction: pendingNextAction,
   retirePendingNextActions: retirePendingNextActions,
+  settlePendingOnReassign: settlePendingOnReassign,
   hasRestrictedAccess: hasRestrictedAccess,
   run: run,
   runOnTask: runOnTask,
-  taskBody: taskBody
+  taskBody: taskBody,
+  json: json
 };

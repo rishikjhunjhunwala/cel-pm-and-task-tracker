@@ -65,6 +65,7 @@ function buildSummary(app, review, today) {
     var owner = task.getString('owner');
     return {
       id: ev.id, taskId: task.id, code: task.getString('code'), title: task.getString('title'),
+      restricted: get('categories', task.getString('category')).getBool('restricted'),
       ownerId: owner, ownerName: owner ? get('users', owner).getString('name') : '',
       type: ev.getString('type'), source: ev.getString('source'),
       actorName: get('users', ev.getString('actor')).getString('name'),
@@ -75,9 +76,7 @@ function buildSummary(app, review, today) {
   events.forEach(function (ev) {
     if (ev.ownerId && presentIds.indexOf(ev.ownerId) < 0 && absentIds.indexOf(ev.ownerId) < 0) absentIds.push(ev.ownerId);
   });
-  var tasks = {};
-  events.forEach(function (ev) { tasks[ev.taskId] = true; });
-  return {
+  return withCounts({
     date: today,
     chair: person(review.getString('chair')),
     present: presentIds.map(person),
@@ -85,12 +84,50 @@ function buildSummary(app, review, today) {
     filters: jsonOf(review, 'filters') || {},
     presetName: review.getString('preset_name'),
     events: events,
-    counts: {
-      tasks: Object.keys(tasks).length,
-      nextActions: events.filter(function (x) { return x.type === 'review_entry' && x.data.nextAction; }).length,
-      targetChanges: events.filter(function (x) { return x.type === 'target_change'; }).length,
-      remarks: events.filter(function (x) { return x.type === 'review_remark'; }).length,
-    },
+  });
+}
+
+function withCounts(summary) {
+  var events = summary.events;
+  var tasks = {};
+  events.forEach(function (ev) { tasks[ev.taskId] = true; });
+  summary.counts = {
+    tasks: Object.keys(tasks).length,
+    nextActions: events.filter(function (x) { return x.type === 'review_entry' && x.data.nextAction; }).length,
+    targetChanges: events.filter(function (x) { return x.type === 'target_change'; }).length,
+    remarks: events.filter(function (x) { return x.type === 'review_remark'; }).length,
+  };
+  return summary;
+}
+
+// Minutes as the user may see them: restricted entries (and absentees known only from them)
+// are left out unless the user is admin or has Manpower access. Counts follow what is shown.
+function visibleSummary(summary, user) {
+  if (!summary || !summary.events) return null;
+  if (user.role === 'admin' || user.manpower_access) return summary;
+  var events = summary.events.filter(function (ev) { return !ev.restricted; });
+  var owners = {};
+  events.forEach(function (ev) { owners[ev.ownerId] = true; });
+  var out = {};
+  for (var k in summary) out[k] = summary[k];
+  out.events = events;
+  out.absent = (summary.absent || []).filter(function (p) { return owners[p.id]; });
+  return withCounts(out);
+}
+
+// Admin sees every review; an HOD those they chaired or attended (as the collection rule).
+function canSee(rec, user) {
+  if (user.role === 'admin') return true;
+  if (user.role !== 'hod') return false;
+  return rec.getString('chair') === user.id || idList(jsonOf(rec, 'present')).indexOf(user.id) >= 0;
+}
+
+function reviewBody(rec, user) {
+  return {
+    id: rec.id, chair: rec.getString('chair'), preset_name: rec.getString('preset_name'),
+    filters: jsonOf(rec, 'filters') || {}, present: idList(jsonOf(rec, 'present')),
+    started: rec.getString('started'), closed: rec.getString('closed'),
+    summary: visibleSummary(jsonOf(rec, 'summary'), user),
   };
 }
 
@@ -114,4 +151,4 @@ function sendR5(app, summary, today) {
   return sent;
 }
 
-module.exports = { jsonOf: jsonOf, isManager: isManager, parseInput: parseInput, loadReview: loadReview, buildSummary: buildSummary, sendR5: sendR5 };
+module.exports = { visibleSummary: visibleSummary, canSee: canSee, reviewBody: reviewBody, jsonOf: jsonOf, isManager: isManager, parseInput: parseInput, loadReview: loadReview, buildSummary: buildSummary, sendR5: sendR5 };
