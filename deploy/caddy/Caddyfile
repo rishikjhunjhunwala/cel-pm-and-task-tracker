@@ -6,9 +6,11 @@ tasks.<company domain> {
 
 	header Strict-Transport-Security "max-age=31536000"
 
-	# PocketBase admin panel and its API-side admin pages: office network only.
+	# PocketBase admin panel and the superuser API behind it: office network only.
+	# Superuser sign-in, backups (download/restore), settings (SMTP, app URL) and logs must not be
+	# reachable from the internet even though the app itself is.
 	@admin_outside {
-		path /_/*
+		path /_ /_/* /api/collections/_superusers /api/collections/_superusers/* /api/backups* /api/settings* /api/logs*
 		not remote_ip <office CIDR>
 	}
 	respond @admin_outside 403

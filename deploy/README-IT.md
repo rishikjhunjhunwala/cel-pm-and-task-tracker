@@ -52,18 +52,19 @@ Check: `http://127.0.0.1:8090/api/health` on the server returns 200.
 
 HTTPS is required (the PWA and logins must not run over plain HTTP).
 
-**Caddy** (`deploy\caddy\Caddyfile`): replace `tasks.<company domain>` with the real subdomain and `<office CIDR>` with the office network range, then run Caddy as a service with that file. It proxies to `127.0.0.1:8090`, sends an HSTS header, and returns 403 for `/_/*` (the admin panel) from anywhere outside the office range. Open ports 80 and 443 on the server firewall as the security approval allows; do not open 8090.
+**Caddy** (`deploy\caddy\Caddyfile`): replace `tasks.<company domain>` with the real subdomain and `<office CIDR>` with the office network range, then run Caddy as a service with that file. It proxies to `127.0.0.1:8090`, sends an HSTS header, and returns 403 from anywhere outside the office range for the admin panel (`/_/*`) and the superuser API behind it: superuser sign-in (`/api/collections/_superusers/*`), backups (`/api/backups*`), settings (`/api/settings*`) and logs (`/api/logs*`). Open ports 80 and 443 on the server firewall as the security approval allows; do not open 8090.
 
-**IIS alternative**: if IT prefers IIS, use IIS with URL Rewrite and Application Request Routing to reverse-proxy the site to `http://127.0.0.1:8090`, bind the certificate in IIS, and add the same rules (block `/_/*` outside the office range, HSTS). No IIS configuration is shipped.
+**IIS alternative**: if IT prefers IIS, use IIS with URL Rewrite and Application Request Routing to reverse-proxy the site to `http://127.0.0.1:8090`, bind the certificate in IIS, and add the same rules (block `/_/*`, `/api/collections/_superusers/*`, `/api/backups*`, `/api/settings*` and `/api/logs*` outside the office range, HSTS). No IIS configuration is shipped.
 
-Check: `https://tasks.<company domain>/api/health` returns 200 from a phone on mobile data (only once item 2 in section 0 is approved), and `https://tasks.<company domain>/_/` is 403 from outside the office range.
+Check: `https://tasks.<company domain>/api/health` returns 200 from a phone on mobile data (only once item 2 in section 0 is approved), and `https://tasks.<company domain>/_/` and `https://tasks.<company domain>/api/collections/_superusers/auth-with-password` are 403 from outside the office range.
 
 ## 4. Application settings (superuser panel, `https://<host>/_/` from the office network)
 
 1. Settings > Application: set **Application URL** to `https://tasks.<company domain>` (used for the links in emails).
 2. Settings > Mail settings: set the sender and the SMTP server details from item 4 in section 0, then use "Send test email".
 3. Apply the password and session policy from item 6 in section 0 (login lockout, session length).
-4. Create the app users (import or by hand; see Pilot below).
+4. Settings > Application > **Rate limiting**: turn it on and keep PocketBase's built-in rules (they include stricter limits for the sign-in endpoints). Why: the app is reachable from the internet so people can use it on mobile data; the app locks an account after 5 wrong passwords, but without rate limits anyone could still hammer the sign-in and API endpoints (guessing usernames, locking out staff on purpose, or simply loading the server). Rate limiting slows that down per IP address. If many users share one office IP (NAT) and see "Too many requests", raise the general limit rather than turning it off.
+5. Create the app users (import or by hand; see Pilot below).
 
 ### Scheduled jobs (these run in UTC; times below are IST)
 
