@@ -9,8 +9,10 @@ tasks.<company domain> {
 	# PocketBase admin panel and the superuser API behind it: office network only.
 	# Superuser sign-in, backups (download/restore), settings (SMTP, app URL) and logs must not be
 	# reachable from the internet even though the app itself is.
+	# PocketBase routes /api/collections/{nameOrId}, so the _superusers collection is blocked by name
+	# AND by its fixed id (pbc_3142635823).
 	@admin_outside {
-		path /_ /_/* /api/collections/_superusers /api/collections/_superusers/* /api/backups* /api/settings* /api/logs*
+		path /_ /_/* /api/collections/_superusers /api/collections/_superusers/* /api/collections/pbc_3142635823 /api/collections/pbc_3142635823/* /api/backups* /api/settings* /api/logs*
 		not remote_ip <office CIDR>
 	}
 	respond @admin_outside 403
