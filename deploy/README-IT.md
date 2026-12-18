@@ -154,3 +154,17 @@ Week-1 baseline (record at the end of week 1; these are the spec section 14 meas
 | Review duration | | minutes the weekly review took |
 
 Take the figures from the team dashboard and weekly snapshots; compare weeks 2 and later against this baseline.
+
+## 8. Release notes
+
+Newest first. Each entry says what IT has to do; product changes are listed for the record only.
+
+### 2026-12-18 (`cel-task-tracker-2026-12-18.zip`, replaces 2026-12-17)
+
+What IT does: a normal upgrade as in section 6 (manual backup, stop the service, replace `pocketbase.exe`, `pb_hooks`, `pb_migrations` and `pb_public`, start the service). No database migrations, no new settings, no Caddy/IIS, WinSW or backup changes.
+
+After the upgrade: `/api/health` returns 200, and a user can sign in. Because `pb_public` changed, phones with the PWA installed pick up the new version the next time the app is opened (close and reopen it if a user does not see the change).
+
+Changes in this release:
+- Review meeting: the chair (Admin or HOD) can create and assign a new task during an open review ("+ New task"). The source is set to Review meeting and the chair is the assigner. The task appears in the meeting minutes and in the owner's review summary email sent when the review is closed.
+- Admin can create and assign tasks to any active user in any department, including Manpower tasks (already the case; now covered by a test).
