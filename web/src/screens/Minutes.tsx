@@ -99,7 +99,9 @@ export function MinutesDetail() {
       </div>
       <p className="small">{filterText}</p>
       <p>
-        <strong>{m.counts.tasks}</strong> tasks discussed · <strong>{m.counts.nextActions}</strong> next {m.counts.nextActions === 1 ? 'action' : 'actions'} agreed ·{' '}
+        <strong>{m.counts.tasks}</strong> tasks discussed ·{' '}
+        {!!m.counts.newTasks && <><strong>{m.counts.newTasks}</strong> new {m.counts.newTasks === 1 ? 'task' : 'tasks'} ·{' '}</>}
+        <strong>{m.counts.nextActions}</strong> next {m.counts.nextActions === 1 ? 'action' : 'actions'} agreed ·{' '}
         <strong>{m.counts.targetChanges}</strong> target {m.counts.targetChanges === 1 ? 'change' : 'changes'} · <strong>{m.counts.remarks}</strong> {m.counts.remarks === 1 ? 'remark' : 'remarks'}
       </p>
 

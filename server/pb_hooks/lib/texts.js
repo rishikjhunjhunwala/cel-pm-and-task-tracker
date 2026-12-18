@@ -87,7 +87,9 @@ function buildImmediate(userId, items, tasks, today, appUrl) {
 function reviewLines(ev) {
   var d = ev.data || {};
   var out = [];
-  if (ev.type === 'review_remark') out.push('Remark: ' + d.remark);
+  if (ev.type === 'created') {
+    out.push('New task assigned to you: ' + d.priority + ', target ' + dates.fmt(d.target) + '. Done means: ' + d.doneMeans);
+  } else if (ev.type === 'review_remark') out.push('Remark: ' + d.remark);
   else if (ev.type === 'target_change') {
     out.push('Target date changed ' + dates.fmt(d.old) + ' to ' + dates.fmt(d.new) + ' (change ' + d.changeNo + '): ' + d.remark);
   } else if (ev.type === 'review_entry') {

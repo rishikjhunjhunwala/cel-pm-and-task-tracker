@@ -118,6 +118,16 @@ describe('create', () => {
     expect(r.body.errors).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'target' })]));
   });
 
+  test('admin can create and assign to anyone, in any department and in Manpower', async () => {
+    for (const owner of ['OW', 'SU', 'X', 'H', 'admin1']) {
+      const t = await createTask({ owner: ids[owner], support: [] }, 'admin1');
+      expect(t.assigner).toBe(ids.admin1);
+      expect(t.owner).toBe(ids[owner]);
+    }
+    const mp = await createTask({ category: catId.Manpower, owner: ids.H, support: [ids.H2] }, 'admin1');
+    expect(mp.owner).toBe(ids.H);
+  });
+
   test('unauthenticated create is refused', async () => {
     const r = await post(null, '/api/tt/tasks', newTaskInput());
     expect(r.status).toBe(401);

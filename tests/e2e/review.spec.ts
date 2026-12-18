@@ -38,11 +38,29 @@ test('admin runs a review and closes it; the minutes show the agreed next action
   await expect(seal.getByText(`Review ${dates.fmtShort(today)}`)).toBeVisible();
   await expect(seal).toHaveClass(/rv-green/);
 
+  // A new task raised in the meeting: source fixed to Review meeting, recorded in the minutes.
+  await page.getByRole('button', { name: '+ New task' }).click();
+  const form = page.getByRole('dialog', { name: 'New task in this review' });
+  await form.getByLabel('Title').fill('Replace worn conveyor belt on L2');
+  await form.getByLabel('Category').selectOption({ label: 'Improvement' });
+  await form.getByLabel('Area / Equipment').selectOption({ label: 'Line 1' });
+  await form.getByLabel('Owner', { exact: true }).selectOption({ label: 'S. Pal' });
+  await expect(form.getByText('Source: Review meeting')).toBeVisible();
+  await form.getByLabel('Priority').selectOption('P2');
+  const target = form.getByLabel(/Target date/);
+  await target.fill((await target.getAttribute('max'))!);
+  await form.getByLabel('Done means').fill('New belt fitted and running without slip for a full shift');
+  await form.getByRole('button', { name: 'Assign task' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole('status').first()).toContainText(/T-\d{4} created for S\. Pal/);
+
   await page.getByRole('button', { name: 'Close review' }).click();
   await page.getByRole('button', { name: 'Confirm close' }).click();
 
   await expect(page).toHaveURL(/\/minutes\/\w+$/);
   await expect(page.getByText('1 next action agreed')).toBeVisible();
+  await expect(page.getByText('1 new task')).toBeVisible();
+  await expect(page.getByRole('row', { name: /Replace worn conveyor belt on L2.*New task/ })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Release PR and confirm delivery date with vendor' }).or(page.getByText(/Release PR and confirm delivery date/))).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Excel' }).click();

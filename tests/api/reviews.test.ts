@@ -189,6 +189,39 @@ describe('review lifecycle', () => {
   });
 });
 
+describe('new task in a review', () => {
+  test('the chair creates a task in the review: source is Review meeting, it is in the minutes and the R5 mail', async () => {
+    const review = await startReview('ADM', {}, ['OW']);
+    const denied = await post('AS', '/api/tt/tasks', {
+      title: 'Check coolant pump', category: catId, area: areaId, owner: ids.OW, source: 'self', priority: 'P3',
+      target: '2026-12-23', doneMeans: 'Pump checked and readings logged', reviewId: review,
+    });
+    expect(denied.status).toBe(403);
+
+    const t = await mkTask('ADM', 'OW', { source: 'self', reviewId: review, title: 'Clean cooling tower basin' });
+    expect(t.source).toBe('review');
+    expect(t.assigner).toBe(ids.ADM);
+    const ev = await pb.admin.collection('task_events').getFullList({ filter: `task="${t.id}"` });
+    expect(ev.map((x) => [x.type, x.source, x.review])).toEqual([['created', 'review', review]]);
+
+    mails.length = 0;
+    const close = await post('ADM', `/api/tt/reviews/${review}/close`, { filters: {}, present: [ids.OW] });
+    expect(close.status, JSON.stringify(close.body)).toBe(200);
+    expect(close.body.minutes.counts).toMatchObject({ tasks: 1, newTasks: 1 });
+    const created = close.body.minutes.events.find((x: any) => x.type === 'created');
+    expect(created).toMatchObject({ taskId: t.id, data: { priority: 'P2', target: '2026-12-23' } });
+    const mail = mails.find((m) => m.to === 'ow@test.local')!;
+    expect(mail.text).toContain('New task assigned to you: P2, target 23-Dec-2026');
+    expect(mail.text).toContain('Clean cooling tower basin');
+
+    const late = await post('ADM', '/api/tt/tasks', {
+      title: 'Check coolant pump', category: catId, area: areaId, owner: ids.OW, source: 'self', priority: 'P3',
+      target: '2026-12-23', doneMeans: 'Pump checked and readings logged', reviewId: review,
+    });
+    expect(late.status).toBe(400);
+  });
+});
+
 describe('review visibility', () => {
   test('HOD sees reviews they chaired or attended; other HODs see none', async () => {
     const mineId = (await pb.admin.collection('reviews').getFullList({ filter: `chair="${ids.HOD}"` }))[0].id;

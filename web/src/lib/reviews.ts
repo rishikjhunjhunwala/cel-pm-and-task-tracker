@@ -44,7 +44,7 @@ export interface Minutes {
   filters: Partial<ReviewFilters>;
   presetName: string;
   events: MinutesEvent[];
-  counts: { tasks: number; nextActions: number; targetChanges: number; remarks: number };
+  counts: { tasks: number; newTasks?: number; nextActions: number; targetChanges: number; remarks: number };
 }
 export interface Review {
   id: string;
@@ -109,6 +109,9 @@ export const postEntry = (reviewId: string, input: EntryInput) => api.post(`/api
 /** One row per aspect of an event: what changed, and the detail. */
 export function eventRows(ev: MinutesEvent): { change: string; detail: string }[] {
   const d = ev.data;
+  if (ev.type === 'created') {
+    return [{ change: 'New task', detail: `${d.priority} · target ${dates.fmt(d.target)} · Done means: ${d.doneMeans}` }];
+  }
   if (ev.type === 'review_remark') return [{ change: 'Remark', detail: d.remark }];
   if (ev.type === 'commitment') {
     return [{ change: 'Previous next action', detail: `${d.outcome === 'kept' ? '✓ Kept' : '✕ Not kept'}: ${d.text} (due ${dates.fmt(d.due)})` }];

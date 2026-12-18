@@ -93,6 +93,7 @@ function withCounts(summary) {
   events.forEach(function (ev) { tasks[ev.taskId] = true; });
   summary.counts = {
     tasks: Object.keys(tasks).length,
+    newTasks: events.filter(function (x) { return x.type === 'created'; }).length,
     nextActions: events.filter(function (x) { return x.type === 'review_entry' && x.data.nextAction; }).length,
     targetChanges: events.filter(function (x) { return x.type === 'target_change'; }).length,
     remarks: events.filter(function (x) { return x.type === 'review_remark'; }).length,

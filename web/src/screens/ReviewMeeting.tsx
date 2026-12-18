@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { TargetChangeForm } from '../components/ActionForms';
+import { NewTaskForm } from '../components/NewTaskForm';
 import { PriorityBadge } from '../components/StateBadge';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -216,16 +217,17 @@ export function ReviewMeeting() {
   const [presetName, setPresetName] = useState('');
   const [targetTask, setTargetTask] = useState<Task | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [newTask, setNewTask] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const isHod = user?.role === 'hod';
 
   const base = useLoad(async () => {
-    const [settings, users, categories, presets, open, depts] = await Promise.all([
-      fetchSettings(), fetchUsers(), fetchOptions('categories'), fetchPresets(user!.id), fetchOpenReview(user!.id),
+    const [settings, users, categories, areas, presets, open, depts] = await Promise.all([
+      fetchSettings(), fetchUsers(), fetchOptions('categories'), fetchOptions('areas'), fetchPresets(user!.id), fetchOpenReview(user!.id),
       pb.collection('departments').getFullList({ sort: 'name' }),
     ]);
-    return { settings, users, categories, presets, open, depts: depts.map((d: any) => ({ id: d.id as string, name: d.name as string })) };
+    return { settings, users, categories, areas, presets, open, depts: depts.map((d: any) => ({ id: d.id as string, name: d.name as string })) };
   }, [user?.id]);
 
   useEffect(() => {
@@ -256,7 +258,7 @@ export function ReviewMeeting() {
 
   if (base.error) return <p className="error" role="alert">{base.error}</p>;
   if (!base.data || !ready) return <p className="muted">Loading…</p>;
-  const { settings, users, categories, presets, depts } = base.data;
+  const { settings, users, categories, areas, presets, depts } = base.data;
   const deptsShown = isHod ? depts.filter((d) => d.id === user!.department) : depts;
   const patch = (p: Partial<ReviewFilters>) => setFilters((f) => ({ ...f, ...p }));
   const presentIds = view ? view.candidates.filter((c) => !filters.absent.includes(c.id)).map((c) => c.id) : [];
@@ -339,6 +341,7 @@ export function ReviewMeeting() {
         </div>
         <div className="row no-print">
           {!review && <button className="primary" onClick={() => void doStart()}>Start review</button>}
+          {review && !newTask && <button onClick={() => { setMsg(''); setNewTask(true); }}>+ New task</button>}
           {review && !confirmClose && <button className="primary" onClick={() => setConfirmClose(true)}>Close review</button>}
         </div>
       </div>
@@ -351,6 +354,22 @@ export function ReviewMeeting() {
             <button className="primary" onClick={() => void doClose()}>Confirm close</button>
             <button onClick={() => setConfirmClose(false)}>Keep reviewing</button>
           </div>
+        </div>
+      )}
+
+      {newTask && review && (
+        <div className="panel" role="dialog" aria-label="New task in this review">
+          <h2>New task</h2>
+          <p className="muted small">You are the assigner. It is added to this meeting’s minutes and emailed to the owner when you close the review.</p>
+          <NewTaskForm
+            settings={settings} categories={categories} areas={areas} users={users.filter((u) => u.active)} reviewId={review.id}
+            onCreated={(c) => {
+              setNewTask(false);
+              setMsg(`${c.code} created for ${c.ownerName}.${c.warning ? ' ' + c.warning : ''}`);
+              list.reload();
+            }}
+            cancel={<button type="button" onClick={() => setNewTask(false)}>Cancel</button>}
+          />
         </div>
       )}
 

@@ -3,13 +3,22 @@
 // row(s); the task is (re)read inside that transaction before validating. Helpers live in
 // lib/taskStore.js; goja handlers do not share outer scope, so each one requires its libs.
 
-// Create (Rules 8.3, 8.9).
+// Create (Rules 8.3, 8.9). With `reviewId`, the chair creates it in their open review: the
+// source is Review meeting and the `created` event carries the review, so it is in the minutes.
 routerAdd('POST', '/api/tt/tasks', (e) => {
   const S = require(__hooks + '/lib/taskStore.js');
+  const R = require(__hooks + '/lib/reviewStore.js');
   const rules = require(__hooks + '/lib/rules.js');
   const metrics = require(__hooks + '/lib/metrics.js');
   return S.run(e, (c) => {
     const b = c.body;
+    let reviewId = '';
+    if (!S.blank(b.reviewId)) {
+      const rv = R.loadReview(c, String(b.reviewId), false);
+      if (rv.errors) return rv;
+      reviewId = rv.rec.id;
+      b.source = 'review';
+    }
     const input = {
       title: b.title, category: b.category, area: b.area, owner: b.owner, source: b.source,
       priority: b.priority, target: b.target, doneMeans: b.doneMeans,
@@ -83,7 +92,11 @@ routerAdd('POST', '/api/tt/tasks', (e) => {
     rec.set('status', 'open');
     rec.set('status_since', c.today);
     c.app.save(rec);
-    S.addEvent(c.app, rec.id, c.user.id, 'created', 'assigner', { target: b.target, owner: owner.id });
+    if (reviewId) {
+      S.addEvent(c.app, rec.id, c.user.id, 'created', 'review', {
+        target: b.target, owner: owner.id, priority: b.priority, doneMeans: String(b.doneMeans).trim(),
+      }, reviewId);
+    } else S.addEvent(c.app, rec.id, c.user.id, 'created', 'assigner', { target: b.target, owner: owner.id });
     S.refreshRanks(c.app, owner.id, c.today, c.settings);
     return { body: S.taskBody(c.app, rec.id, loadWarning ? { loadWarning } : {}) };
   });
