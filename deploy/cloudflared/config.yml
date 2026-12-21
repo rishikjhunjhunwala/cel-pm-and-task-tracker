@@ -1,0 +1,41 @@
+# Cloudflare Tunnel (locally managed) for the CEL Task Tracker. Install steps: deploy\README-IT.md, section 3A.
+# Copy this file to C:\cel-task-tracker\cloudflared\config.yml and replace the placeholders:
+#   <tunnel id>      -> the UUID printed by `cloudflared tunnel create cel-task-tracker`
+#   <app domain>     -> the domain registered for the app and managed in Cloudflare
+# Check it on the server with:
+#   cloudflared tunnel --config C:\cel-task-tracker\cloudflared\config.yml ingress validate
+#   cloudflared tunnel --config C:\cel-task-tracker\cloudflared\config.yml ingress rule https://tracker.<app domain>/_/
+tunnel: <tunnel id>
+credentials-file: C:\cel-task-tracker\cloudflared\<tunnel id>.json
+# Upgrades are done by IT (README section 6), never by cloudflared itself.
+no-autoupdate: true
+
+ingress:
+  # PocketBase admin panel and the superuser API behind it: never through the tunnel. IT opens the
+  # admin panel on the server itself (http://127.0.0.1:8090/_/ over remote desktop).
+  # The same paths as the Caddy fallback. Each path is a Go regex, matched anywhere unless anchored,
+  # so every rule starts with ^. (?i): PocketBase finds collections by name or id regardless of case
+  # (/api/collections/_SUPERUSERS/... reaches the superuser sign-in). /+ also catches doubled slashes.
+  - hostname: tracker.<app domain>
+    path: ^/+_(/|$)
+    service: http_status:403
+  - hostname: tracker.<app domain>
+    path: (?i)^/+api/+collections/+_superusers(/|$)
+    service: http_status:403
+  - hostname: tracker.<app domain>
+    path: (?i)^/+api/+collections/+pbc_3142635823(/|$)
+    service: http_status:403
+  - hostname: tracker.<app domain>
+    path: (?i)^/+api/+backups
+    service: http_status:403
+  - hostname: tracker.<app domain>
+    path: (?i)^/+api/+settings
+    service: http_status:403
+  - hostname: tracker.<app domain>
+    path: (?i)^/+api/+logs
+    service: http_status:403
+  # The app (PWA and API).
+  - hostname: tracker.<app domain>
+    service: http://127.0.0.1:8090
+  # Anything else (other hostnames): not found.
+  - service: http_status:404

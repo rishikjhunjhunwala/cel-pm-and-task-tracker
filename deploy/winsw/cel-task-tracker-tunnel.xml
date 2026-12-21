@@ -1,0 +1,27 @@
+<!--
+  WinSW v2 service definition for the Cloudflare Tunnel. Install steps are in deploy\README-IT.md, section 3A.
+  Copy WinSW-x64.exe as C:\cel-task-tracker\cel-task-tracker-tunnel.exe
+  and this file as C:\cel-task-tracker\cel-task-tracker-tunnel.xml (same base name), then:
+    cel-task-tracker-tunnel.exe install
+    cel-task-tracker-tunnel.exe start
+  Do not use `cloudflared service install`: this service keeps the config path explicit.
+-->
+<service>
+  <id>cel-task-tracker-tunnel</id>
+  <name>CEL Task Tracker tunnel</name>
+  <description>Cloudflare Tunnel (cloudflared) that publishes the CEL Task Tracker at https://tracker.&lt;app domain&gt;. Outbound connections only.</description>
+  <workingdirectory>C:\cel-task-tracker\cloudflared</workingdirectory>
+  <executable>C:\cel-task-tracker\cloudflared\cloudflared.exe</executable>
+  <arguments>tunnel --config C:\cel-task-tracker\cloudflared\config.yml run</arguments>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>15 sec</stoptimeout>
+  <logpath>C:\cel-task-tracker\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>

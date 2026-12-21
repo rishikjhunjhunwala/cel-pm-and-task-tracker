@@ -8,7 +8,7 @@
 <service>
   <id>cel-task-tracker</id>
   <name>CEL Task Tracker</name>
-  <description>CEL Task Tracker (PocketBase). Listens on 127.0.0.1:8090; Caddy publishes it over HTTPS.</description>
+  <description>CEL Task Tracker (PocketBase). Listens on 127.0.0.1:8090; published over HTTPS through Cloudflare Tunnel (Caddy is the fallback).</description>
   <workingdirectory>C:\cel-task-tracker</workingdirectory>
   <executable>C:\cel-task-tracker\pocketbase.exe</executable>
   <arguments>serve --http 127.0.0.1:8090 --dir C:\cel-task-tracker\pb_data --hooksDir C:\cel-task-tracker\pb_hooks --migrationsDir C:\cel-task-tracker\pb_migrations --publicDir C:\cel-task-tracker\pb_public --hooksWatch=false</arguments>
