@@ -33,7 +33,7 @@ it('release zip unpacks and serves the API and the built web app', async () => {
 
     for (const p of ['pocketbase.exe', 'pb_hooks/cron.pb.js', 'pb_migrations', 'pb_public/index.html',
       'deploy/README-IT.md', 'deploy/caddy/Caddyfile', 'deploy/winsw/cel-task-tracker.xml',
-      'deploy/backup/copy-backups.ps1']) {
+      'deploy/backup/copy-backups.ps1', 'deploy/cloudflared/config.yml', 'deploy/winsw/cel-task-tracker-tunnel.xml']) {
       expect(existsSync(join(unpack, p)), p).toBe(true);
     }
     // PE header: the packaged binary is a Windows executable.
